@@ -91,6 +91,14 @@ scripts\publish.ps1   # artifacts\publish\win-x64 に配布用一式 (4KVRC Reco
 
 CRT は静的リンク (`.cargo/config.toml`) なので、VC++ ランタイムのインストールは不要。
 
+アイコンは `resources/4KVRC_Logo.ico` (ロゴ) を使う。ロゴはライセンスの対象外なので、改変版を配布するときは
+ロゴを消すか、`VRC4K_PLACEHOLDER_ICON=1` を付けてビルドする。どちらの場合も代わりのアイコン
+(`resources/placeholder.ico`) でビルドされる。
+
+```powershell
+$env:VRC4K_PLACEHOLDER_ICON = '1'; cargo build --release
+```
+
 ## テスト
 
 ```powershell
@@ -101,7 +109,15 @@ cargo test -- --include-ignored # GPU・音声デバイス・Spout・CoreAudio �
 `realtime_throughput` (無視されるテスト) は実時間で 10 秒書き込んで間に合うかを測る。
 `VRC4K_TEST_AFFINITY=0xFFFFAAAA` のように CPU のマスクを付けて、置き場所ごとの比較に使う。
 
-## ライセンスについてのメモ
+## ライセンス
+
+- ソースコードは [Apache License 2.0](LICENSE) で、改変・再配布・商用利用を含めて自由に使える
+- **ロゴ (`resources/4KVRC_Logo.ico` と、そこから実行ファイルに入るアイコン) は対象外** で、権利を留保する。
+  改変版を配布するときは、代わりのアイコン (`resources/placeholder.ico`、Apache License 2.0) か自分のアイコンを使う
+- 「かんたん VRChat 4K録画ソフト」という名称の権利は主張しないので、自由に使ってよい (VRChat は VRChat Inc. の商標)
+- 詳しくは [NOTICE](NOTICE) を参照
+
+## 同梱物のライセンスについてのメモ
 
 - 同梱の ffmpeg (gyan.dev essentials) は GPL v3 で配布されているため、再配布にはソースの入手先の提示などが必要
 - CoreAudio AAC は利用者の PC にある `CoreAudioToolbox.dll` (音楽管理ソフトのデスクトップ版が入れるもの) を

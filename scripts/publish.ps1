@@ -27,6 +27,9 @@ try {
     Copy-Item -LiteralPath $spout -Destination (Join-Path $output 'tools')
     Get-ChildItem -LiteralPath (Join-Path $projectRoot 'tools') -Filter '*-LICENSE.txt' |
         Copy-Item -Destination (Join-Path $output 'licenses')
+    # このソフト自体のライセンス (Apache License 2.0) と、ロゴの扱いなどを書いた NOTICE
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $output 'licenses\4KVRC-Recorder-LICENSE.txt')
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'NOTICE') -Destination (Join-Path $output 'licenses\4KVRC-Recorder-NOTICE.txt')
 
     # 実際にリンクした Rust クレート (Windows 向け・通常の依存だけ) のライセンス一覧
     $tree = cargo tree --locked -e normal --target x86_64-pc-windows-msvc --prefix none --format "{p}`t{l}`t{r}"

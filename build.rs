@@ -4,10 +4,21 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=resources/app.rc");
     println!("cargo:rerun-if-changed=resources/4KVRC_Logo.ico");
+    println!("cargo:rerun-if-changed=resources/placeholder.ico");
+    println!("cargo:rerun-if-changed=resources");
     println!("cargo:rerun-if-changed=tools");
+    println!("cargo:rerun-if-env-changed=VRC4K_PLACEHOLDER_ICON");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile("resources/app.rc", embed_resource::NONE)
+        // ロゴ (4KVRC_Logo.ico) は Apache License 2.0 の対象外 (NOTICE を参照)。
+        // ロゴが無いとき、または VRC4K_PLACEHOLDER_ICON=1 のときは、代わりのアイコンでビルドする
+        let logo = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("4KVRC_Logo.ico");
+        let forced = env::var_os("VRC4K_PLACEHOLDER_ICON").is_some_and(|v| !v.is_empty() && v != "0");
+        let macros: &[&str] = if forced || !logo.is_file() { &["VRC4K_PLACEHOLDER_ICON"] } else { &[] };
+        if !macros.is_empty() {
+            println!("cargo:warning=Building with the placeholder icon (resources/placeholder.ico).");
+        }
+        embed_resource::compile("resources/app.rc", macros)
             .manifest_required()
             .unwrap();
     }

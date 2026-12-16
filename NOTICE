@@ -1,0 +1,30 @@
+4KVRC Recorder (かんたん VRChat 4K録画ソフト)
+Copyright 2026 LemonKaju
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE),
+except for the logo described below.
+
+Logo (not licensed under the Apache License)
+--------------------------------------------
+resources/4KVRC_Logo.ico, and the icon built from it into the executable,
+are NOT licensed under the Apache License, Version 2.0.
+Copyright 2026 LemonKaju. All rights reserved.
+
+If you distribute a modified version, remove resources/4KVRC_Logo.ico or set
+the environment variable VRC4K_PLACEHOLDER_ICON=1 when building. The build then
+uses resources/placeholder.ico, which is licensed under the Apache License,
+Version 2.0 like the rest of the source. You may also use your own icon.
+
+Name
+----
+No rights are claimed in the name 「かんたん VRChat 4K録画ソフト」; you may use it freely.
+VRChat is a trademark of VRChat Inc.
+
+Third-party components
+----------------------
+The following are distributed in the tools folder and remain under their own
+licenses (see the license files next to them):
+- FFmpeg (tools/FFmpeg-LICENSE.txt)
+- Spout (tools/Spout-LICENSE.txt)
+Rust crates linked into the executable are listed with their licenses in
+licenses/Rust-crates.txt of the distributed package (scripts/publish.ps1).

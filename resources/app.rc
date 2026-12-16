@@ -2,7 +2,13 @@
 #include <winver.h>
 
 
+// 4KVRC_Logo.ico は Apache License 2.0 の対象外 (NOTICE を参照)。
+// ロゴが無いとき、または VRC4K_PLACEHOLDER_ICON=1 でビルドしたときは、代わりのアイコンを使う (build.rs)。
+#ifdef VRC4K_PLACEHOLDER_ICON
+1 ICON "placeholder.ico"
+#else
 1 ICON "4KVRC_Logo.ico"
+#endif
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 2,0,0,0
