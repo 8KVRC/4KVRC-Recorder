@@ -1,0 +1,45 @@
+param(
+    [ValidateSet('win-x64')]
+    [string]$Runtime = 'win-x64'
+)
+
+$ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$ffmpeg = Join-Path $projectRoot 'tools\ffmpeg.exe'
+$spout = Join-Path $projectRoot 'tools\SpoutLibrary.dll'
+if (-not (Test-Path -LiteralPath $ffmpeg)) { throw 'Place ffmpeg.exe in the tools directory first.' }
+if (-not (Test-Path -LiteralPath $spout)) { throw 'Run scripts\prepare-dependencies.ps1 first.' }
+
+Push-Location $projectRoot
+try {
+    cargo build --release --locked
+    if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
+
+    $output = Join-Path $projectRoot "artifacts\publish\$Runtime"
+    if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Join-Path $output 'tools') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $output 'licenses') | Out-Null
+
+    # v1 と同じ実行ファイル名にして、GPU 優先設定 (パスで登録される) と使い勝手を引き継ぐ。
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'target\release\4kvrc-recorder.exe') `
+        -Destination (Join-Path $output '4KVRC Recorder.exe')
+    Copy-Item -LiteralPath $ffmpeg -Destination (Join-Path $output 'tools')
+    Copy-Item -LiteralPath $spout -Destination (Join-Path $output 'tools')
+    Get-ChildItem -LiteralPath (Join-Path $projectRoot 'tools') -Filter '*-LICENSE.txt' |
+        Copy-Item -Destination (Join-Path $output 'licenses')
+
+    # 実際にリンクした Rust クレート (Windows 向け・通常の依存だけ) のライセンス一覧
+    $tree = cargo tree --locked -e normal --target x86_64-pc-windows-msvc --prefix none --format "{p}`t{l}`t{r}"
+    if ($LASTEXITCODE -ne 0) { throw 'cargo tree failed.' }
+    $lines = $tree |
+        Where-Object { $_ -and $_ -notmatch '^vrc4k-recorder ' } |
+        ForEach-Object { $_ -replace ' \(\*\)', '' } |
+        Sort-Object -Unique
+    @('Rust crates linked into 4KVRC Recorder.exe (name version<TAB>license<TAB>repository)', '') + $lines |
+        Set-Content -LiteralPath (Join-Path $output 'licenses\Rust-crates.txt') -Encoding utf8
+
+    Write-Host "Published files: $output"
+}
+finally {
+    Pop-Location
+}

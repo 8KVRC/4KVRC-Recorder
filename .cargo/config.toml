@@ -1,0 +1,3 @@
+# VC++ランタイム(vcruntime140.dll)が入っていないPCでも起動できるよう、CRTを静的リンクする。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

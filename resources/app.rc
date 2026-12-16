@@ -1,0 +1,33 @@
+#pragma code_page(65001)
+#include <winver.h>
+
+
+1 ICON "4KVRC_Logo.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041104B0"
+        BEGIN
+            VALUE "CompanyName", "4KVRC Recorder"
+            VALUE "FileDescription", "かんたん VRChat 4K録画ソフト ※4KVRCの宣伝ソフトです"
+            VALUE "FileVersion", "2.0.0.0"
+            VALUE "InternalName", "4KVRC Recorder"
+            VALUE "OriginalFilename", "4KVRC Recorder.exe"
+            VALUE "ProductName", "かんたん VRChat 4K録画ソフト ※4KVRCの宣伝ソフトです"
+            VALUE "ProductVersion", "2.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0411, 1200
+    END
+END
