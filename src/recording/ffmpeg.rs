@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::constants::FRAMES_PER_SECOND;
+use crate::i18n::{tr, with_detail};
 use crate::logger::FileLogger;
 use crate::recording::encode_plan::{self, EncodePlan};
 use crate::recording::job;
@@ -74,7 +75,7 @@ impl FfmpegRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("FFmpegを起動できませんでした。{e}"))?;
+            .map_err(super::ffmpeg_start_failed)?;
         job::adopt(&child);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().map(spawn_reader);
@@ -92,10 +93,10 @@ impl FfmpegRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("FFmpegを起動できませんでした。{e}"))?;
+            .map_err(super::ffmpeg_start_failed)?;
         job::adopt(&child);
-        let stdout = child.stdout.take().ok_or("FFmpegの出力を読めませんでした。")?;
-        let stderr = child.stderr.take().map(spawn_reader).ok_or("FFmpegの出力を読めませんでした。")?;
+        let stdout = child.stdout.take().ok_or_else(ffmpeg_output_unreadable)?;
+        let stderr = child.stderr.take().map(spawn_reader).ok_or_else(ffmpeg_output_unreadable)?;
         Ok((child, stdout, stderr))
     }
 
@@ -108,7 +109,7 @@ impl FfmpegRunner {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("FFmpegを起動できませんでした。{e}"))?;
+            .map_err(super::ffmpeg_start_failed)?;
         job::adopt(&child);
         let stderr = child.stderr.take().map(spawn_reader);
         let deadline = Instant::now() + timeout;
@@ -127,7 +128,13 @@ impl FfmpegRunner {
         match status {
             Some(status) if status.success() => Ok(()),
             Some(_) => Err(text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("FFmpeg failed").trim().to_owned()),
-            None => Err("FFmpegの処理がタイムアウトしました。".into()),
+            None => Err(tr!(
+                ja: "FFmpegの処理がタイムアウトしました。",
+                zh_hans: "FFmpeg 处理超时。",
+                zh_hant: "FFmpeg 處理逾時。",
+                ko: "FFmpeg 처리 시간이 초과되었습니다.",
+                en: "FFmpeg timed out.",
+            )),
         }
     }
 
@@ -263,7 +270,13 @@ pub fn build_recording_arguments(request: &RecordingRequest<'_>) -> Result<Vec<S
 
         if let ProxyAudioOutput::Pipes(pipes) = &proxy.audio {
             if pipes.len() != proxy_tracks.len() {
-                return Err("プロキシの音声パイプの数が音声トラックの数と合いません。".into());
+                return Err(tr!(
+                    ja: "プロキシの音声パイプの数が音声トラックの数と合いません。",
+                    zh_hans: "代理文件的音频管道数与音轨数不一致。",
+                    zh_hant: "代理檔案的音訊管道數與音軌數不一致。",
+                    ko: "프록시 오디오 파이프 수가 오디오 트랙 수와 맞지 않습니다.",
+                    en: "The number of proxy audio pipes does not match the number of audio tracks.",
+                ));
             }
             for (track, pipe) in proxy_tracks.iter().zip(pipes) {
                 args.extend(["-map".into(), track.clone()]);
@@ -287,7 +300,14 @@ fn add_track_titles(args: &mut Vec<String>) {
 
 fn add_audio_input(args: &mut Vec<String>, input: &AudioPipeInput) -> Result<(), String> {
     if input.bits_per_sample != 16 {
-        return Err(format!("音声形式 {}bit はサポートされていません。", input.bits_per_sample));
+        let bits = input.bits_per_sample;
+        return Err(tr!(
+            ja: "音声形式 {bits}bit はサポートされていません。",
+            zh_hans: "不支持 {bits} 位音频格式。",
+            zh_hant: "不支援 {bits} 位元音訊格式。",
+            ko: "{bits}비트 오디오 형식은 지원되지 않습니다.",
+            en: "{bits}-bit audio is not supported.",
+        ));
     }
     args.extend(
         [
@@ -336,9 +356,21 @@ impl VideoEncoderSession {
                 Ok(None) => {
                     let _ = self.child.kill();
                     let _ = self.child.wait();
-                    return Err("FFmpegの終了処理がタイムアウトしました。".into());
+                    return Err(tr!(
+                        ja: "FFmpegの終了処理がタイムアウトしました。",
+                        zh_hans: "等待 FFmpeg 结束超时。",
+                        zh_hant: "等待 FFmpeg 結束逾時。",
+                        ko: "FFmpeg 종료 처리 시간이 초과되었습니다.",
+                        en: "Waiting for FFmpeg to finish timed out.",
+                    ));
                 }
-                Err(error) => return Err(format!("FFmpegの終了を確認できませんでした。{error}")),
+                Err(error) => return Err(with_detail(tr!(
+                    ja: "FFmpegの終了を確認できませんでした。",
+                    zh_hans: "无法确认 FFmpeg 是否已结束。",
+                    zh_hant: "無法確認 FFmpeg 是否已結束。",
+                    ko: "FFmpeg 종료를 확인할 수 없습니다.",
+                    en: "Could not confirm that FFmpeg finished.",
+                ), error)),
             }
         };
         let output = self.collect_output();
@@ -346,8 +378,17 @@ impl VideoEncoderSession {
             self.logger.info(format!("FFmpeg encoder: {output}"));
         }
         if !status.success() {
-            let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "不明".into());
-            return Err(format!("映像エンコードに失敗しました(終了コード {code})。\n{output}"));
+            let code = status
+                .code()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| tr!(ja: "不明", zh_hans: "未知", zh_hant: "不明", ko: "알 수 없음", en: "unknown"));
+            return Err(tr!(
+                ja: "映像エンコードに失敗しました(終了コード {code})。\n{output}",
+                zh_hans: "视频编码失败（退出代码 {code}）。\n{output}",
+                zh_hant: "影像編碼失敗（結束代碼 {code}）。\n{output}",
+                ko: "영상 인코딩에 실패했습니다(종료 코드 {code}).\n{output}",
+                en: "Video encoding failed (exit code {code}).\n{output}",
+            ));
         }
         Ok(())
     }
@@ -394,13 +435,29 @@ impl ProcessKiller {
 pub fn write_frame(stdin: &mut ChildStdin, frame: &[u8]) -> Result<(), String> {
     stdin.write_all(frame).map_err(|e| {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
-            "映像エンコーダーが予期せず終了しました。".to_owned()
+            super::encoder_exited_message()
         } else {
-            format!("映像フレームを書き込めませんでした。{e}")
+            with_detail(tr!(
+                ja: "映像フレームを書き込めませんでした。",
+                zh_hans: "无法写入视频帧。",
+                zh_hant: "無法寫入影像畫面。",
+                ko: "영상 프레임을 쓸 수 없습니다.",
+                en: "Could not write a video frame.",
+            ), e)
         }
     })
 }
 
+
+fn ffmpeg_output_unreadable() -> String {
+    tr!(
+        ja: "FFmpegの出力を読めませんでした。",
+        zh_hans: "无法读取 FFmpeg 的输出。",
+        zh_hant: "無法讀取 FFmpeg 的輸出。",
+        ko: "FFmpeg의 출력을 읽을 수 없습니다.",
+        en: "Could not read FFmpeg's output.",
+    )
+}
 
 #[cfg(test)]
 mod tests {

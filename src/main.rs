@@ -8,6 +8,7 @@
 mod constants;
 mod cpu;
 mod graphics_preference;
+mod i18n;
 mod logger;
 mod recording;
 mod settings;
@@ -21,7 +22,8 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::core::PCWSTR;
 
-use crate::constants::PRODUCT_NAME;
+use crate::constants::product_name;
+use crate::i18n::tr;
 use crate::logger::FileLogger;
 use crate::settings::SettingsStore;
 use crate::win::{MessageKind, message_box, wide};
@@ -74,7 +76,15 @@ fn main() {
     let instance =
         if relaunched { SingleInstance::acquire_waiting(Duration::from_secs(10)) } else { SingleInstance::try_acquire() };
     let Some(instance) = instance else {
-        message_box(&format!("{PRODUCT_NAME}は既に起動しています。"), PRODUCT_NAME, MessageKind::Information);
+        let name = product_name();
+        let text = tr!(
+            ja: "{name}は既に起動しています。",
+            zh_hans: "{name}已在运行。",
+            zh_hant: "{name}已在執行中。",
+            ko: "{name}이(가) 이미 실행 중입니다.",
+            en: "{name} is already running.",
+        );
+        message_box(&text, &name, MessageKind::Information);
         return;
     };
 
@@ -138,9 +148,16 @@ fn run_app(logger: std::sync::Arc<FileLogger>, instance: SingleInstance) {
         ui::run(logger.clone(), settings, launch);
     }));
     if run.is_err() {
+        let log = logger.log_path().display().to_string();
         message_box(
-            &format!("予期しないエラーで終了しました。\n\nログ: {}", logger.log_path().display()),
-            PRODUCT_NAME,
+            &tr!(
+                ja: "予期しないエラーで終了しました。\n\nログ: {log}",
+                zh_hans: "因意外错误而退出。\n\n日志：{log}",
+                zh_hant: "因未預期的錯誤而結束。\n\n記錄檔：{log}",
+                ko: "예기치 않은 오류로 종료되었습니다.\n\n로그: {log}",
+                en: "Exited because of an unexpected error.\n\nLog: {log}",
+            ),
+            &product_name(),
             MessageKind::Error,
         );
     }

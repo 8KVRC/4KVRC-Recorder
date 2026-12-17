@@ -37,6 +37,7 @@ use windows::Win32::System::Pipes::{
 };
 use windows::core::PCWSTR;
 
+use crate::i18n::{tr, with_detail};
 use crate::recording::coreaudio::{self, Encoded};
 use crate::recording::ffmpeg::{FfmpegRunner, ProxyAudioOutput, ProxyOutput};
 use crate::recording::mov;
@@ -125,7 +126,13 @@ impl ProxySession {
                 replace(&live_temp, &final_path)
                     .map(|()| ProxyReport { tracks: vec![TrackAudio::FfmpegAacLive; track_count], note: None })
             } else {
-                Err("プロキシが作られませんでした。".to_owned())
+                Err(tr!(
+                    ja: "プロキシが作られませんでした。",
+                    zh_hans: "未能创建代理文件。",
+                    zh_hant: "未能建立代理檔案。",
+                    ko: "프록시가 만들어지지 않았습니다.",
+                    en: "The proxy was not created.",
+                ))
             };
             let _ = std::fs::remove_file(&live_temp);
             return result;
@@ -140,17 +147,35 @@ impl ProxySession {
         let mut live_errors = Vec::new();
         for (index, (path, result)) in live.into_iter().enumerate() {
             let checked = result.and_then(|encoded| match &expected {
-                Some(counts) if encoded.frames != counts[index] => Err(format!(
-                    "長さが4K録画と合いません(CoreAudio {} / 4K {} サンプル)。",
-                    encoded.frames, counts[index]
+                Some(counts) if encoded.frames != counts[index] => {
+                    let (frames, expected) = (encoded.frames, counts[index]);
+                    Err(tr!(
+                        ja: "長さが4K録画と合いません(CoreAudio {frames} / 4K {expected} サンプル)。",
+                        zh_hans: "长度与 4K 录制不一致（CoreAudio {frames} / 4K {expected} 个采样）。",
+                        zh_hant: "長度與 4K 錄影不一致（CoreAudio {frames} / 4K {expected} 個取樣）。",
+                        ko: "길이가 4K 녹화와 맞지 않습니다(CoreAudio {frames} / 4K {expected} 샘플).",
+                        en: "The length does not match the 4K recording (CoreAudio {frames} / 4K {expected} samples).",
+                    ))
+                }
+                None if encoded.frames == 0 => Err(tr!(
+                    ja: "CoreAudio AACに音声が届きませんでした。",
+                    zh_hans: "CoreAudio AAC 没有收到音频。",
+                    zh_hant: "CoreAudio AAC 沒有收到音訊。",
+                    ko: "CoreAudio AAC에 오디오가 전달되지 않았습니다.",
+                    en: "No audio reached CoreAudio AAC.",
                 )),
-                None if encoded.frames == 0 => Err("CoreAudio AACに音声が届きませんでした。".into()),
                 _ => Ok(encoded),
             });
             match checked {
                 Ok(encoded) => chosen.push(Some((path, encoded, TrackAudio::CoreAudioLive))),
                 Err(error) => {
-                    live_errors.push(format!("トラック{index}: {error}"));
+                    live_errors.push(tr!(
+                        ja: "トラック{index}: {error}",
+                        zh_hans: "音轨 {index}：{error}",
+                        zh_hant: "音軌 {index}：{error}",
+                        ko: "트랙 {index}: {error}",
+                        en: "Track {index}: {error}",
+                    ));
                     chosen.push(None);
                 }
             }
@@ -159,9 +184,15 @@ impl ProxySession {
         // 2. 失敗したトラックだけ、4K 録画の PCM から CoreAudio AAC で作り直す (トラックごとに並行して)
         let mut note = None;
         if !live_errors.is_empty() {
-            note = Some(format!(
-                "録画中のCoreAudio AACの符号化に失敗したため、録画後に4K録画の音声から作り直しました。{}",
-                live_errors.join(" / ")
+            note = Some(with_detail(
+                tr!(
+                    ja: "録画中のCoreAudio AACの符号化に失敗したため、録画後に4K録画の音声から作り直しました。",
+                    zh_hans: "录制期间 CoreAudio AAC 编码失败，因此录制后已从 4K 录制的音频重新制作。",
+                    zh_hant: "錄影期間 CoreAudio AAC 編碼失敗，因此錄影後已從 4K 錄影的音訊重新製作。",
+                    ko: "녹화 중 CoreAudio AAC 인코딩에 실패하여, 녹화 후 4K 녹화의 오디오로 다시 만들었습니다.",
+                    en: "CoreAudio AAC encoding failed during recording, so the audio was remade from the 4K recording afterwards.",
+                ),
+                live_errors.join(" / "),
             ));
             if let Some(counts) = &expected {
                 let recovered: Vec<(usize, PathBuf, Result<Encoded, String>)> = std::thread::scope(|scope| {
@@ -184,7 +215,13 @@ impl ProxySession {
                     temps.push(aac.clone());
                     match result {
                         Ok(encoded) => chosen[index] = Some((aac, encoded, TrackAudio::CoreAudioRecovered)),
-                        Err(error) => live_errors.push(format!("トラック{index}の作り直し: {error}")),
+                        Err(error) => live_errors.push(tr!(
+                            ja: "トラック{index}の作り直し: {error}",
+                            zh_hans: "重新制作音轨 {index}：{error}",
+                            zh_hant: "重新製作音軌 {index}：{error}",
+                            ko: "트랙 {index} 다시 만들기: {error}",
+                            en: "Remaking track {index}: {error}",
+                        )),
                     }
                 }
             }
@@ -207,7 +244,13 @@ impl ProxySession {
             Err(error) => match mux_ffmpeg_aac(ffmpeg, &live_temp, main_path, track_count, &mux_temp, separate_tracks) {
                 Ok(()) => Ok(ProxyReport {
                     tracks: vec![TrackAudio::FfmpegAacFallback; track_count],
-                    note: Some(format!("CoreAudio AACで作れなかったため、FFmpegのAACで作りました。{error}")),
+                    note: Some(with_detail(tr!(
+                        ja: "CoreAudio AACで作れなかったため、FFmpegのAACで作りました。",
+                        zh_hans: "无法用 CoreAudio AAC 制作，因此改用 FFmpeg 的 AAC 制作。",
+                        zh_hant: "無法用 CoreAudio AAC 製作，因此改用 FFmpeg 的 AAC 製作。",
+                        ko: "CoreAudio AAC로 만들 수 없어서 FFmpeg의 AAC로 만들었습니다.",
+                        en: "CoreAudio AAC could not be used, so FFmpeg's AAC was used instead.",
+                    ), error)),
                 }),
                 Err(fallback_error) => Err(format!("{error} / {fallback_error}")),
             },
@@ -232,7 +275,13 @@ impl ProxySession {
 
 /// 一時ファイルを正式な名前にする (既にあれば置き換える)。
 fn replace(temp: &Path, final_path: &Path) -> Result<(), String> {
-    std::fs::rename(temp, final_path).map_err(|e| format!("プロキシを保存できませんでした。{e}"))
+    std::fs::rename(temp, final_path).map_err(|e| with_detail(tr!(
+        ja: "プロキシを保存できませんでした。",
+        zh_hans: "无法保存代理文件。",
+        zh_hant: "無法儲存代理檔案。",
+        ko: "프록시를 저장할 수 없습니다.",
+        en: "Could not save the proxy.",
+    ), e))
 }
 
 /// 前回このソフトが途中で終わったときに残った、同じフォルダーの一時ファイルを片付ける。
@@ -293,10 +342,22 @@ fn mux_coreaudio(
     args.extend(["-c", "copy", "-tag:v", "hvc1", "-movie_timescale", "48000", "-f", "mov"].map(String::from));
     track_metadata(&mut args, separate_tracks);
     args.push(output.to_string_lossy().into_owned());
-    ffmpeg.run(&args, Duration::from_secs(600)).map_err(|e| format!("プロキシをまとめられませんでした。{e}"))?;
+    ffmpeg.run(&args, Duration::from_secs(600)).map_err(|e| with_detail(tr!(
+        ja: "プロキシをまとめられませんでした。",
+        zh_hans: "无法合并代理文件。",
+        zh_hant: "無法合併代理檔案。",
+        ko: "프록시를 합칠 수 없습니다.",
+        en: "Could not put the proxy together.",
+    ), e))?;
     let samples: Vec<u64> = encoded.iter().map(|e| e.frames).collect();
     mov::trim_audio_tracks(output, &samples, coreaudio::SAMPLE_RATE)
-        .map_err(|e| format!("プロキシの音声の長さを合わせられませんでした。{e}"))?;
+        .map_err(|e| with_detail(tr!(
+            ja: "プロキシの音声の長さを合わせられませんでした。",
+            zh_hans: "无法对齐代理文件的音频长度。",
+            zh_hant: "無法對齊代理檔案的音訊長度。",
+            ko: "프록시 오디오 길이를 맞출 수 없습니다.",
+            en: "Could not match the proxy audio length.",
+        ), e))?;
     Ok(())
 }
 
@@ -325,7 +386,13 @@ fn mux_ffmpeg_aac(
     args.extend(["-movie_timescale", "48000", "-f", "mov"].map(String::from));
     track_metadata(&mut args, separate_tracks);
     args.push(output.to_string_lossy().into_owned());
-    ffmpeg.run(&args, Duration::from_secs(3600)).map_err(|e| format!("プロキシの音声を作れませんでした。{e}"))
+    ffmpeg.run(&args, Duration::from_secs(3600)).map_err(|e| with_detail(tr!(
+        ja: "プロキシの音声を作れませんでした。",
+        zh_hans: "无法制作代理文件的音频。",
+        zh_hant: "無法製作代理檔案的音訊。",
+        ko: "프록시 오디오를 만들 수 없습니다.",
+        en: "Could not make the proxy audio.",
+    ), e))
 }
 
 /// 4K 録画の音声トラック `index` の PCM を取り出して、CoreAudio AAC (ADTS) で作り直す。
@@ -340,7 +407,13 @@ fn recover_track(ffmpeg: &FfmpegRunner, main: &Path, index: usize, expected: u64
     args.push(main.to_string_lossy().into_owned());
     args.extend(["-map".into(), format!("0:a:{index}")]);
     args.extend(["-c:a", "pcm_f32le", "-ar", "48000", "-ac", "2", "-f", "f32le", "pipe:1"].map(String::from));
-    let file = File::create(aac).map_err(|e| format!("一時ファイルを作れませんでした。{e}"))?;
+    let file = File::create(aac).map_err(|e| with_detail(tr!(
+        ja: "一時ファイルを作れませんでした。",
+        zh_hans: "无法创建临时文件。",
+        zh_hant: "無法建立暫存檔案。",
+        ko: "임시 파일을 만들 수 없습니다.",
+        en: "Could not create a temporary file.",
+    ), e))?;
     let (mut child, mut stdout, stderr) = ffmpeg.spawn_reading(&args)?;
     let encoder = match std::thread::Builder::new()
         .name(format!("4KVRC Proxy CoreAudio AAC recovery {index}"))
@@ -361,19 +434,44 @@ fn recover_track(ffmpeg: &FfmpegRunner, main: &Path, index: usize, expected: u64
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("作り直しがタイムアウトしました。".into());
+            return Err(tr!(
+                ja: "作り直しがタイムアウトしました。",
+                zh_hans: "重新制作超时。",
+                zh_hant: "重新製作逾時。",
+                ko: "다시 만들기 시간이 초과되었습니다.",
+                en: "Remaking the audio timed out.",
+            ));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let encoded = encoder.join().unwrap_or_else(|_| Err("CoreAudio AACの符号化が異常終了しました。".into()));
+    let encoded = encoder.join().unwrap_or_else(|_| Err(tr!(
+        ja: "CoreAudio AACの符号化が異常終了しました。",
+        zh_hans: "CoreAudio AAC 编码异常结束。",
+        zh_hant: "CoreAudio AAC 編碼異常結束。",
+        ko: "CoreAudio AAC 인코딩이 비정상 종료되었습니다.",
+        en: "CoreAudio AAC encoding crashed.",
+    )));
     let status = child.wait().map_err(|e| e.to_string())?;
     let log = stderr.join().unwrap_or_default();
     let encoded = encoded?;
     if !status.success() {
-        return Err(format!("4K録画の音声を読めませんでした。{}", log.trim()));
+        return Err(with_detail(tr!(
+            ja: "4K録画の音声を読めませんでした。",
+            zh_hans: "无法读取 4K 录制的音频。",
+            zh_hant: "無法讀取 4K 錄影的音訊。",
+            ko: "4K 녹화의 오디오를 읽을 수 없습니다.",
+            en: "Could not read the 4K recording's audio.",
+        ), log.trim()));
     }
     if encoded.frames != expected {
-        return Err(format!("長さが4K録画と合いません(CoreAudio {} / 4K {} サンプル)。", encoded.frames, expected));
+        let frames = encoded.frames;
+        return Err(tr!(
+            ja: "長さが4K録画と合いません(CoreAudio {frames} / 4K {expected} サンプル)。",
+            zh_hans: "长度与 4K 录制不一致（CoreAudio {frames} / 4K {expected} 个采样）。",
+            zh_hant: "長度與 4K 錄影不一致（CoreAudio {frames} / 4K {expected} 個取樣）。",
+            ko: "길이가 4K 녹화와 맞지 않습니다(CoreAudio {frames} / 4K {expected} 샘플).",
+            en: "The length does not match the 4K recording (CoreAudio {frames} / 4K {expected} samples).",
+        ));
     }
     Ok(encoded)
 }
@@ -427,7 +525,13 @@ impl AudioTrackEncoder {
             )
         };
         if pipe == INVALID_HANDLE_VALUE || pipe.is_invalid() {
-            return Err(format!("プロキシの音声パイプを作成できませんでした。{}", windows::core::Error::from_thread()));
+            return Err(with_detail(tr!(
+                ja: "プロキシの音声パイプを作成できませんでした。",
+                zh_hans: "无法创建代理文件的音频管道。",
+                zh_hant: "無法建立代理檔案的音訊管道。",
+                ko: "프록시 오디오 파이프를 만들 수 없습니다.",
+                en: "Could not create the proxy audio pipe.",
+            ), windows::core::Error::from_thread()));
         }
         let file = match File::create(&aac_path) {
             Ok(file) => file,
@@ -435,7 +539,13 @@ impl AudioTrackEncoder {
                 unsafe {
                     let _ = CloseHandle(pipe);
                 }
-                return Err(format!("プロキシの音声の一時ファイルを作れませんでした。{error}"));
+                return Err(with_detail(tr!(
+                    ja: "プロキシの音声の一時ファイルを作れませんでした。",
+                    zh_hans: "无法创建代理音频的临时文件。",
+                    zh_hant: "無法建立代理音訊的暫存檔案。",
+                    ko: "프록시 오디오 임시 파일을 만들 수 없습니다.",
+                    en: "Could not create a temporary file for the proxy audio.",
+                ), error));
             }
         };
         let (sender, receiver) = sync_channel::<Vec<u8>>(QUEUE_CHUNKS);
@@ -462,7 +572,13 @@ impl AudioTrackEncoder {
                 #[cfg(not(test))]
                 let mut writer = writer;
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| coreaudio::encode_stream(&mut input, &mut writer)))
-                    .unwrap_or_else(|_| Err("CoreAudio AACの符号化が異常終了しました。".into()))
+                    .unwrap_or_else(|_| Err(tr!(
+                        ja: "CoreAudio AACの符号化が異常終了しました。",
+                        zh_hans: "CoreAudio AAC 编码异常结束。",
+                        zh_hant: "CoreAudio AAC 編碼異常結束。",
+                        ko: "CoreAudio AAC 인코딩이 비정상 종료되었습니다.",
+                        en: "CoreAudio AAC encoding crashed.",
+                    )))
                 // ここで受け取り口 (receiver) が閉じる。読み取りスレッドはそれ以降のデータを捨てて「取りこぼし」にする
             }) {
             Ok(encoder) => encoder,
@@ -495,12 +611,30 @@ impl AudioTrackEncoder {
         let reader = self.reader.take().expect("reader");
         let encoder = self.encoder.take().expect("encoder");
         if !wait(&|| reader.is_finished() && encoder.is_finished()) {
-            return Err("プロキシの音声の符号化がタイムアウトしました。".into());
+            return Err(tr!(
+                ja: "プロキシの音声の符号化がタイムアウトしました。",
+                zh_hans: "代理音频编码超时。",
+                zh_hant: "代理音訊編碼逾時。",
+                ko: "프록시 오디오 인코딩 시간이 초과되었습니다.",
+                en: "Encoding the proxy audio timed out.",
+            ));
         }
         let _ = reader.join();
-        let encoded = encoder.join().unwrap_or_else(|_| Err("プロキシの音声の符号化が異常終了しました。".into()))?;
+        let encoded = encoder.join().unwrap_or_else(|_| Err(tr!(
+            ja: "プロキシの音声の符号化が異常終了しました。",
+            zh_hans: "代理音频编码异常结束。",
+            zh_hant: "代理音訊編碼異常結束。",
+            ko: "프록시 오디오 인코딩이 비정상 종료되었습니다.",
+            en: "Encoding the proxy audio crashed.",
+        )))?;
         if self.dropped.load(Ordering::SeqCst) {
-            return Err("CoreAudio AACの符号化が追いつかず、音声を取りこぼしました。".into());
+            return Err(tr!(
+                ja: "CoreAudio AACの符号化が追いつかず、音声を取りこぼしました。",
+                zh_hans: "CoreAudio AAC 编码跟不上，丢失了部分音频。",
+                zh_hant: "CoreAudio AAC 編碼跟不上，遺失了部分音訊。",
+                ko: "CoreAudio AAC 인코딩이 따라가지 못해 오디오 일부가 누락되었습니다.",
+                en: "CoreAudio AAC encoding could not keep up and dropped audio.",
+            ));
         }
         Ok(encoded)
     }

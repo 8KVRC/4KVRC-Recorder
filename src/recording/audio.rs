@@ -38,6 +38,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{Interface, PCWSTR, implement, w};
 
+use crate::i18n::{tr, with_detail};
 use crate::recording::ffmpeg::AudioPipeInput;
 use crate::win::wide;
 
@@ -90,7 +91,13 @@ impl AudioCaptureSession {
 
     pub fn start(&mut self) -> Result<(), String> {
         if self.started {
-            return Err("音声キャプチャは既に開始されています。".into());
+            return Err(tr!(
+                ja: "音声キャプチャは既に開始されています。",
+                zh_hans: "音频捕获已经开始。",
+                zh_hant: "音訊擷取已經開始。",
+                ko: "오디오 캡처가 이미 시작되었습니다.",
+                en: "Audio capture has already started.",
+            ));
         }
         self.started = true;
         self.vrchat.start();
@@ -166,7 +173,13 @@ impl AudioTrack {
                     let _ = SetEvent(wake.0);
                 }
                 close_handle(pipe.0);
-                return Err("音声デバイスの初期化がタイムアウトしました。".into());
+                return Err(tr!(
+                    ja: "音声デバイスの初期化がタイムアウトしました。",
+                    zh_hans: "音频设备初始化超时。",
+                    zh_hant: "音訊裝置初始化逾時。",
+                    ko: "오디오 장치 초기화 시간이 초과되었습니다.",
+                    en: "Initializing the audio device timed out.",
+                ));
             }
         }
 
@@ -219,7 +232,13 @@ impl AudioTrack {
                     let _ = capture.join();
                 }
             }
-            Err(_) => error = Some("音声キャプチャの停止がタイムアウトしました。".into()),
+            Err(_) => error = Some(tr!(
+                ja: "音声キャプチャの停止がタイムアウトしました。",
+                zh_hans: "停止音频捕获超时。",
+                zh_hant: "停止音訊擷取逾時。",
+                ko: "오디오 캡처 중지 시간이 초과되었습니다.",
+                en: "Stopping audio capture timed out.",
+            )),
         }
 
         // 2. ffmpeg が接続していないまま待っている場合は、こちらから接続して待機を解く。
@@ -242,7 +261,13 @@ impl AudioTrack {
                 }
                 unblock_pipe_connect(&self.pipe_name);
                 if self.writer_done.recv_timeout(Duration::from_secs(2)).is_err() {
-                    error.get_or_insert("音声パイプの書き込みがタイムアウトしました。".into());
+                    error.get_or_insert(tr!(
+                        ja: "音声パイプの書き込みがタイムアウトしました。",
+                        zh_hans: "写入音频管道超时。",
+                        zh_hant: "寫入音訊管道逾時。",
+                        ko: "오디오 파이프 쓰기 시간이 초과되었습니다.",
+                        en: "Writing to the audio pipe timed out.",
+                    ));
                 }
             }
         }
@@ -261,7 +286,13 @@ impl AudioTrack {
         }
 
         match error {
-            Some(message) => Err(format!("音声ストリームの終了に失敗しました。{message}")),
+            Some(message) => Err(with_detail(tr!(
+                ja: "音声ストリームの終了に失敗しました。",
+                zh_hans: "结束音频流失败。",
+                zh_hant: "結束音訊串流失敗。",
+                ko: "오디오 스트림 종료에 실패했습니다.",
+                en: "Could not finish the audio stream.",
+            ), message)),
             None => Ok(()),
         }
     }
@@ -299,7 +330,13 @@ fn create_pipe(name: &[u16]) -> Result<SendableHandle, String> {
         )
     };
     if handle == INVALID_HANDLE_VALUE || handle.is_invalid() {
-        return Err(format!("音声パイプを作成できませんでした。{}", windows::core::Error::from_thread()));
+        return Err(with_detail(tr!(
+            ja: "音声パイプを作成できませんでした。",
+            zh_hans: "无法创建音频管道。",
+            zh_hant: "無法建立音訊管道。",
+            ko: "오디오 파이프를 만들 수 없습니다.",
+            en: "Could not create the audio pipe.",
+        ), windows::core::Error::from_thread()));
     }
     Ok(SendableHandle(handle))
 }
@@ -332,7 +369,13 @@ fn pipe_writer_thread(pipe: SendableHandle, data: Receiver<Vec<u8>>) -> Result<(
                 && error.code() != ERROR_PIPE_CONNECTED.to_hresult()
                 && error.code() != ERROR_NO_DATA.to_hresult()
             {
-                return Err(format!("音声パイプへの接続を待てませんでした。{error}"));
+                return Err(with_detail(tr!(
+                    ja: "音声パイプへの接続を待てませんでした。",
+                    zh_hans: "等待音频管道连接失败。",
+                    zh_hant: "等待音訊管道連線失敗。",
+                    ko: "오디오 파이프 연결을 기다릴 수 없습니다.",
+                    en: "Could not wait for the audio pipe to connect.",
+                ), error));
             }
         }
         for chunk in data {
@@ -340,9 +383,9 @@ fn pipe_writer_thread(pipe: SendableHandle, data: Receiver<Vec<u8>>) -> Result<(
             while offset < chunk.len() {
                 let mut written = 0u32;
                 unsafe { WriteFile(pipe, Some(&chunk[offset..]), Some(&mut written), None) }
-                    .map_err(|e| format!("音声データを書き込めませんでした。{e}"))?;
+                    .map_err(write_failed)?;
                 if written == 0 {
-                    return Err("音声データを書き込めませんでした。".into());
+                    return Err(write_failed(""));
                 }
                 offset += written as usize;
             }
@@ -416,17 +459,17 @@ fn prepare_client(source: AudioSource) -> Result<(IAudioClient, IAudioCaptureCli
     unsafe {
         client
             .Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_DURATION_HNS, 0, &format, None)
-            .map_err(|e| format!("音声デバイスを初期化できませんでした。{e}"))?;
+            .map_err(device_init_failed)?;
         let event = CreateEventW(None, false, false, None).map_err(|e| e.to_string())?;
         if let Err(error) = client.SetEventHandle(event) {
             close_handle(event);
-            return Err(format!("音声デバイスを初期化できませんでした。{error}"));
+            return Err(device_init_failed(error));
         }
         let capture: IAudioCaptureClient = match client.GetService() {
             Ok(capture) => capture,
             Err(error) => {
                 close_handle(event);
-                return Err(format!("音声デバイスを初期化できませんでした。{error}"));
+                return Err(device_init_failed(error));
             }
         };
         Ok((client, capture, event))
@@ -436,11 +479,29 @@ fn prepare_client(source: AudioSource) -> Result<(IAudioClient, IAudioCaptureCli
 fn activate_default_microphone() -> Result<IAudioClient, String> {
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-            .map_err(|e| format!("音声デバイスを列挙できませんでした。{e}"))?;
+            .map_err(|e| with_detail(tr!(
+                ja: "音声デバイスを列挙できませんでした。",
+                zh_hans: "无法列出音频设备。",
+                zh_hant: "無法列出音訊裝置。",
+                ko: "오디오 장치 목록을 가져올 수 없습니다.",
+                en: "Could not list the audio devices.",
+            ), e))?;
         let device = enumerator
             .GetDefaultAudioEndpoint(eCapture, eConsole)
-            .map_err(|e| format!("既定のマイクが見つかりませんでした。{e}"))?;
-        device.Activate::<IAudioClient>(CLSCTX_ALL, None).map_err(|e| format!("マイクを開けませんでした。{e}"))
+            .map_err(|e| with_detail(tr!(
+                ja: "既定のマイクが見つかりませんでした。",
+                zh_hans: "找不到默认麦克风。",
+                zh_hant: "找不到預設麥克風。",
+                ko: "기본 마이크를 찾을 수 없습니다.",
+                en: "The default microphone was not found.",
+            ), e))?;
+        device.Activate::<IAudioClient>(CLSCTX_ALL, None).map_err(|e| with_detail(tr!(
+            ja: "マイクを開けませんでした。",
+            zh_hans: "无法打开麦克风。",
+            zh_hant: "無法開啟麥克風。",
+            ko: "마이크를 열 수 없습니다.",
+            en: "Could not open the microphone.",
+        ), e))
     }
 }
 
@@ -510,20 +571,26 @@ fn activate_process_loopback(process_id: u32) -> Result<IAudioClient, String> {
                 Some(&*variant as *const PROPVARIANT),
                 &handler,
             )
-            .map_err(|e| format!("VRChatの音声を取得できませんでした。{e}"))?;
+            .map_err(vrchat_audio_failed)?;
             if WaitForSingleObject(completed.0, 10_000) != WAIT_OBJECT_0 {
-                return Err("VRChatの音声取得の開始がタイムアウトしました。".to_owned());
+                return Err(tr!(
+                    ja: "VRChatの音声取得の開始がタイムアウトしました。",
+                    zh_hans: "开始获取 VRChat 音频超时。",
+                    zh_hant: "開始取得 VRChat 音訊逾時。",
+                    ko: "VRChat 오디오 가져오기 시작 시간이 초과되었습니다.",
+                    en: "Starting to capture VRChat's audio timed out.",
+                ));
             }
             let mut activate_result = windows_core::HRESULT(0);
             let mut interface = None;
             operation
                 .GetActivateResult(&mut activate_result, &mut interface)
-                .map_err(|e| format!("VRChatの音声を取得できませんでした。{e}"))?;
-            activate_result.ok().map_err(|e| format!("VRChatの音声を取得できませんでした。{e}"))?;
+                .map_err(vrchat_audio_failed)?;
+            activate_result.ok().map_err(vrchat_audio_failed)?;
             interface
-                .ok_or_else(|| "VRChatの音声を取得できませんでした。".to_owned())?
+                .ok_or_else(|| vrchat_audio_failed(""))?
                 .cast::<IAudioClient>()
-                .map_err(|e| format!("VRChatの音声を取得できませんでした。{e}"))
+                .map_err(vrchat_audio_failed)
         })();
         drop(handler);
         drop(completed);
@@ -554,13 +621,19 @@ fn run_capture(
     let mut task_index = 0u32;
     let mmcss = unsafe { AvSetMmThreadCharacteristicsW(w!("Audio"), &mut task_index) }.ok();
     let result = (|| {
-        unsafe { client.Start() }.map_err(|e| format!("音声の取り込みを開始できませんでした。{e}"))?;
+        unsafe { client.Start() }.map_err(|e| with_detail(tr!(
+            ja: "音声の取り込みを開始できませんでした。",
+            zh_hans: "无法开始捕获音频。",
+            zh_hant: "無法開始擷取音訊。",
+            ko: "오디오 캡처를 시작할 수 없습니다.",
+            en: "Could not start capturing audio.",
+        ), e))?;
         let mut discontinuities = 0u64;
         'capture: while !stop.load(Ordering::SeqCst) {
             unsafe { WaitForSingleObject(event, 100) };
             loop {
                 let frames_available =
-                    unsafe { capture.GetNextPacketSize() }.map_err(|e| format!("音声の取り込みに失敗しました。{e}"))?;
+                    unsafe { capture.GetNextPacketSize() }.map_err(capture_failed)?;
                 if frames_available == 0 {
                     break;
                 }
@@ -568,7 +641,7 @@ fn run_capture(
                 let mut frames = 0u32;
                 let mut flags = 0u32;
                 unsafe { capture.GetBuffer(&mut buffer, &mut frames, &mut flags, None, None) }
-                    .map_err(|e| format!("音声の取り込みに失敗しました。{e}"))?;
+                    .map_err(capture_failed)?;
                 let bytes = frames as usize * BLOCK_ALIGN as usize;
                 let chunk = if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || buffer.is_null() {
                     vec![0u8; bytes]
@@ -578,7 +651,7 @@ fn run_capture(
                 if flags & (AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32) != 0 {
                     discontinuities += 1;
                 }
-                unsafe { capture.ReleaseBuffer(frames) }.map_err(|e| format!("音声の取り込みに失敗しました。{e}"))?;
+                unsafe { capture.ReleaseBuffer(frames) }.map_err(capture_failed)?;
                 if chunk.is_empty() {
                     continue;
                 }
@@ -614,6 +687,58 @@ fn run_capture(
 }
 
 /// テスト用: 自プロセスの音声を取り込み、パイプにデータが流れることを確認する。
+fn write_failed(detail: impl std::fmt::Display) -> String {
+    with_detail(
+        tr!(
+            ja: "音声データを書き込めませんでした。",
+            zh_hans: "无法写入音频数据。",
+            zh_hant: "無法寫入音訊資料。",
+            ko: "오디오 데이터를 쓸 수 없습니다.",
+            en: "Could not write audio data.",
+        ),
+        detail,
+    )
+}
+
+fn device_init_failed(detail: impl std::fmt::Display) -> String {
+    with_detail(
+        tr!(
+            ja: "音声デバイスを初期化できませんでした。",
+            zh_hans: "无法初始化音频设备。",
+            zh_hant: "無法初始化音訊裝置。",
+            ko: "오디오 장치를 초기화할 수 없습니다.",
+            en: "Could not initialize the audio device.",
+        ),
+        detail,
+    )
+}
+
+fn vrchat_audio_failed(detail: impl std::fmt::Display) -> String {
+    with_detail(
+        tr!(
+            ja: "VRChatの音声を取得できませんでした。",
+            zh_hans: "无法获取 VRChat 的音频。",
+            zh_hant: "無法取得 VRChat 的音訊。",
+            ko: "VRChat의 오디오를 가져올 수 없습니다.",
+            en: "Could not capture VRChat's audio.",
+        ),
+        detail,
+    )
+}
+
+fn capture_failed(detail: impl std::fmt::Display) -> String {
+    with_detail(
+        tr!(
+            ja: "音声の取り込みに失敗しました。",
+            zh_hans: "捕获音频失败。",
+            zh_hant: "擷取音訊失敗。",
+            ko: "오디오 캡처에 실패했습니다.",
+            en: "Audio capture failed.",
+        ),
+        detail,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

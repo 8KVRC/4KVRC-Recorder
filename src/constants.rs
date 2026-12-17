@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-pub const PRODUCT_NAME: &str = "かんたん VRChat 4K録画ソフト ※4KVRCの宣伝ソフトです";
 pub const REQUIRED_WIDTH: u32 = 3840;
 pub const REQUIRED_HEIGHT: u32 = 2160;
 pub const FRAMES_PER_SECOND: u32 = 60;
@@ -12,6 +11,17 @@ pub const PASSPHRASE: &str = "daredemo4k";
 
 /// v1 と同じ名前にして、v1 と v2 が同時に起動しないようにする。
 pub const SINGLE_INSTANCE_MUTEX: &str = r"Local\4KVRCRecorder-29A4DC5C-CC45-41B7-BF6C-608339E709CD";
+
+/// ソフトの名前 (タスクトレイ・ウィンドウ・メッセージの題名に出す)。
+pub fn product_name() -> String {
+    crate::i18n::tr!(
+        ja: "かんたん VRChat 4K録画ソフト ※4KVRCの宣伝ソフトです",
+        zh_hans: "简易 VRChat 4K 录制软件 ※4KVRC 的宣传软件",
+        zh_hant: "簡易 VRChat 4K 錄影軟體 ※4KVRC 的宣傳軟體",
+        ko: "간편 VRChat 4K 녹화 소프트웨어 ※4KVRC 홍보용 소프트웨어",
+        en: "Easy VRChat 4K Recorder - promotional software for 4KVRC",
+    )
+}
 
 pub const FRAME_BYTES: usize = REQUIRED_WIDTH as usize * REQUIRED_HEIGHT as usize * 4;
 

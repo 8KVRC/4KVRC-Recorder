@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::i18n::tr;
 use crate::recording::gpu::{self, GpuAdapter, GpuProfile, HardwareEncoder, QsvGeneration, VENDOR_AMD};
 
 /// 1 つのエンコーダーの割り当て。
@@ -239,7 +240,15 @@ pub fn plan_with(
     // 4K の GPU の候補: Spout の GPU (= VRChat の GPU) → 表にあるほかの GPU (単体 GPU が先)。
     // Spout の GPU で 4K を作れない (HEVC のエンコーダーが無い型番など) ときだけ、次の候補で試す
     let first = choose_main(spout_adapter, adapters)
-        .ok_or_else(|| "対応するNVIDIA GeForce、AMD Radeon、Intel GPUが見つかりませんでした。".to_owned())?;
+        .ok_or_else(|| {
+            tr!(
+                ja: "対応するNVIDIA GeForce、AMD Radeon、Intel GPUが見つかりませんでした。",
+                zh_hans: "找不到支持的 NVIDIA GeForce、AMD Radeon 或 Intel GPU。",
+                zh_hant: "找不到支援的 NVIDIA GeForce、AMD Radeon 或 Intel GPU。",
+                ko: "지원되는 NVIDIA GeForce, AMD Radeon, Intel GPU를 찾을 수 없습니다.",
+                en: "No supported NVIDIA GeForce, AMD Radeon or Intel GPU was found.",
+            )
+        })?;
     let mut mains = vec![first];
     let mut others: Vec<&GpuAdapter> = adapters.iter().filter(|a| a.luid != mains[0].0.luid).collect();
     others.sort_by_key(|a| a.integrated);
@@ -319,7 +328,16 @@ fn plan_for_main(
     let mut main_only = build(&main_profile, &main_assignment, None);
     main_only.degraded = true;
     prober(&probe_args(&main_only)).map_err(|error| {
-        format!("{}で4K録画を開始できませんでした。{error}", main_profile.encoder_name())
+        {
+            let encoder = main_profile.encoder_name();
+            tr!(
+                ja: "{encoder}で4K録画を開始できませんでした。{error}",
+                zh_hans: "无法用 {encoder} 开始 4K 录制。{error}",
+                zh_hant: "無法用 {encoder} 開始 4K 錄影。{error}",
+                ko: "{encoder}(으)로 4K 녹화를 시작할 수 없습니다. {error}",
+                en: "Could not start 4K recording with {encoder}. {error}",
+            )
+        }
     })?;
     Ok(main_only)
 }
@@ -412,7 +430,16 @@ pub fn main_only(ffmpeg: &Path, plan: &EncodePlan) -> Result<EncodePlan, String>
     let mut main_only = build(&plan.main, &plan.main_assignment, None);
     main_only.degraded = true;
     probe(ffmpeg, &probe_args(&main_only))
-        .map_err(|error| format!("{}で4K録画を開始できませんでした。{error}", plan.main.encoder_name()))?;
+        .map_err(|error| {
+            let encoder = plan.main.encoder_name();
+            tr!(
+                ja: "{encoder}で4K録画を開始できませんでした。{error}",
+                zh_hans: "无法用 {encoder} 开始 4K 录制。{error}",
+                zh_hant: "無法用 {encoder} 開始 4K 錄影。{error}",
+                ko: "{encoder}(으)로 4K 녹화를 시작할 수 없습니다. {error}",
+                en: "Could not start 4K recording with {encoder}. {error}",
+            )
+        })?;
     Ok(main_only)
 }
 
@@ -442,7 +469,14 @@ fn run_probe(ffmpeg: &Path, args: &[String]) -> Result<(), String> {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     if !ffmpeg.is_file() {
-        return Err(format!("tools\\ffmpeg.exeがありません。\n{}", ffmpeg.display()));
+        let path = ffmpeg.display();
+        return Err(tr!(
+            ja: "tools\\ffmpeg.exeがありません。\n{path}",
+            zh_hans: "找不到 tools\\ffmpeg.exe。\n{path}",
+            zh_hant: "找不到 tools\\ffmpeg.exe。\n{path}",
+            ko: "tools\\ffmpeg.exe가 없습니다.\n{path}",
+            en: "tools\\ffmpeg.exe is missing.\n{path}",
+        ));
     }
     let mut child = Command::new(ffmpeg)
         .args(args)
@@ -451,7 +485,7 @@ fn run_probe(ffmpeg: &Path, args: &[String]) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("FFmpegを起動できませんでした。{e}"))?;
+        .map_err(super::ffmpeg_start_failed)?;
     // 本番の ffmpeg と同じ CPU の配置・優先度で試す
     crate::recording::job::adopt(&child);
     let mut stderr = child.stderr.take();
@@ -478,7 +512,13 @@ fn run_probe(ffmpeg: &Path, args: &[String]) -> Result<(), String> {
     match status {
         Some(status) if status.success() => Ok(()),
         Some(_) => Err(text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("FFmpeg failed").trim().to_owned()),
-        None => Err("試しエンコードがタイムアウトしました。".into()),
+        None => Err(tr!(
+            ja: "試しエンコードがタイムアウトしました。",
+            zh_hans: "测试编码超时。",
+            zh_hant: "測試編碼逾時。",
+            ko: "테스트 인코딩 시간이 초과되었습니다.",
+            en: "The test encode timed out.",
+        )),
     }
 }
 

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{App, AsyncApp, Global, QuitMode, WindowHandle};
 
-use crate::constants::{self, PRODUCT_NAME};
+use crate::constants::{self, product_name};
+use crate::i18n::tr;
 use crate::logger::FileLogger;
 use crate::recording::coordinator::{RecorderState, RecorderStatus, RecordingCoordinator};
 use crate::settings::{AppSettings, RecordingOrientation, SettingsStore};
@@ -42,7 +43,7 @@ pub fn run(logger: Arc<FileLogger>, settings: Arc<SettingsStore>, launch: AppSet
         advertisement::bind_keys(cx);
 
         let (tray_events, tray_receiver) = async_channel::unbounded::<TrayEvent>();
-        let tray = match TrayHandle::spawn(PRODUCT_NAME, menu_provider(settings.clone()), tray_events) {
+        let tray = match TrayHandle::spawn(&product_name(), menu_provider(settings.clone()), tray_events) {
             Ok(tray) => Arc::new(tray),
             Err(error) => {
                 logger.error(format!("Fatal startup error: {error}"), None);
@@ -93,7 +94,17 @@ pub fn run(logger: Arc<FileLogger>, settings: Arc<SettingsStore>, launch: AppSet
         });
 
         logger.info(format!("Application started. Launch count={}", launch.launch_count));
-        tray.show_balloon("起動しました", "VRChatのSpoutを待機しています。", BalloonIcon::Info);
+        tray.show_balloon(
+            &tr!(ja: "起動しました", zh_hans: "已启动", zh_hant: "已啟動", ko: "시작되었습니다", en: "Started"),
+            &tr!(
+                ja: "VRChatのSpoutを待機しています。",
+                zh_hans: "正在等待 VRChat 的 Spout。",
+                zh_hant: "正在等待 VRChat 的 Spout。",
+                ko: "VRChat의 Spout를 기다리는 중입니다.",
+                en: "Waiting for VRChat's Spout output.",
+            ),
+            BalloonIcon::Info,
+        );
         if launch.launch_count >= 3 && !launch.suppress_advertisement {
             show_advertisement(cx);
         }
@@ -115,9 +126,16 @@ pub fn run(logger: Arc<FileLogger>, settings: Arc<SettingsStore>, launch: AppSet
     });
 
     if let Some(error) = startup_error.borrow_mut().take() {
+        let log = logger.log_path().display().to_string();
         win::message_box(
-            &format!("起動できませんでした。\n\n{error}\n\nログ: {}", logger.log_path().display()),
-            PRODUCT_NAME,
+            &tr!(
+                ja: "起動できませんでした。\n\n{error}\n\nログ: {log}",
+                zh_hans: "无法启动。\n\n{error}\n\n日志：{log}",
+                zh_hant: "無法啟動。\n\n{error}\n\n記錄檔：{log}",
+                ko: "시작할 수 없습니다.\n\n{error}\n\n로그: {log}",
+                en: "Could not start.\n\n{error}\n\nLog: {log}",
+            ),
+            &product_name(),
             MessageKind::Error,
         );
     }
@@ -142,10 +160,22 @@ fn guarded(logger: &FileLogger, name: &str, f: impl FnOnce()) {
     }
 }
 
-fn orientation_label(orientation: RecordingOrientation) -> &'static str {
+fn orientation_label(orientation: RecordingOrientation) -> String {
     match orientation {
-        RecordingOrientation::Landscape => "横縦切替(現在:横)",
-        RecordingOrientation::Portrait => "横縦切替(現在:縦)",
+        RecordingOrientation::Landscape => tr!(
+            ja: "横縦切替(現在:横)",
+            zh_hans: "切换横竖（当前：横向）",
+            zh_hant: "切換橫直（目前：橫向）",
+            ko: "가로/세로 전환(현재: 가로)",
+            en: "Switch orientation (now: landscape)",
+        ),
+        RecordingOrientation::Portrait => tr!(
+            ja: "横縦切替(現在:縦)",
+            zh_hans: "切换横竖（当前：竖向）",
+            zh_hant: "切換橫直（目前：直向）",
+            ko: "가로/세로 전환(현재: 세로)",
+            en: "Switch orientation (now: portrait)",
+        ),
     }
 }
 
@@ -155,19 +185,53 @@ fn menu_provider(settings: Arc<SettingsStore>) -> MenuProvider {
         let current = settings.snapshot();
         let item = |event, text: &str, checked, enabled| MenuEntry::Item { event, text: text.to_owned(), checked, enabled };
         vec![
-            item(TrayEvent::ToggleOrientation, orientation_label(current.orientation), false, true),
-            item(TrayEvent::ToggleMicrophone, "自分のマイク音声を含める", current.include_microphone, true),
+            item(TrayEvent::ToggleOrientation, &orientation_label(current.orientation), false, true),
+            item(
+                TrayEvent::ToggleMicrophone,
+                &tr!(
+                    ja: "自分のマイク音声を含める",
+                    zh_hans: "包含自己的麦克风声音",
+                    zh_hant: "包含自己的麥克風聲音",
+                    ko: "내 마이크 소리 포함",
+                    en: "Include my microphone",
+                ),
+                current.include_microphone,
+                true,
+            ),
             item(
                 TrayEvent::ToggleSeparateMicrophoneTrack,
-                "マイク音声を別トラックに保存",
+                &tr!(
+                    ja: "マイク音声を別トラックに保存",
+                    zh_hans: "将麦克风声音保存到单独音轨",
+                    zh_hant: "將麥克風聲音儲存到獨立音軌",
+                    ko: "마이크 소리를 별도 트랙에 저장",
+                    en: "Save microphone to a separate track",
+                ),
                 current.separate_microphone_track,
                 current.include_microphone,
             ),
             MenuEntry::Separator,
-            item(TrayEvent::OpenVideos, "録画フォルダを開く", false, true),
-            item(TrayEvent::OpenLogs, "ログを開く", false, true),
+            item(
+                TrayEvent::OpenVideos,
+                &tr!(
+                    ja: "録画フォルダを開く",
+                    zh_hans: "打开录制文件夹",
+                    zh_hant: "開啟錄影資料夾",
+                    ko: "녹화 폴더 열기",
+                    en: "Open recordings folder",
+                ),
+                false,
+                true,
+            ),
+            item(TrayEvent::OpenLogs, &tr!(
+                ja: "ログを開く",
+                zh_hans: "打开日志",
+                zh_hant: "開啟記錄檔",
+                ko: "로그 열기",
+                en: "Open logs",
+            ), false, true),
             MenuEntry::Separator,
-            item(TrayEvent::Exit, "終了", false, true),
+            item(TrayEvent::Exit, &tr!(ja: "終了", zh_hans: "退出", zh_hant: "結束", ko: "종료", en: "Exit"), false, true),
         ]
     })
 }
@@ -205,28 +269,65 @@ fn on_tray_event(event: TrayEvent, cx: &mut App) {
         TrayEvent::ToggleOrientation => {
             let updated = update_settings(controller, |s| s.orientation = s.orientation.toggled());
             let text = match updated.orientation {
-                RecordingOrientation::Landscape => "横(3840x2160)に設定しました。次の録画から反映されます。",
-                RecordingOrientation::Portrait => "縦(反時計回り、2160x3840)に設定しました。次の録画から反映されます。",
+                RecordingOrientation::Landscape => tr!(
+                    ja: "横(3840x2160)に設定しました。次の録画から反映されます。",
+                    zh_hans: "已设为横向（3840x2160）。将从下次录制开始生效。",
+                    zh_hant: "已設為橫向（3840x2160）。將從下次錄影開始生效。",
+                    ko: "가로(3840x2160)로 설정했습니다. 다음 녹화부터 적용됩니다.",
+                    en: "Set to landscape (3840x2160). Takes effect from the next recording.",
+                ),
+                RecordingOrientation::Portrait => tr!(
+                    ja: "縦(反時計回り、2160x3840)に設定しました。次の録画から反映されます。",
+                    zh_hans: "已设为竖向（逆时针旋转，2160x3840）。将从下次录制开始生效。",
+                    zh_hant: "已設為直向（逆時針旋轉，2160x3840）。將從下次錄影開始生效。",
+                    ko: "세로(반시계 방향, 2160x3840)로 설정했습니다. 다음 녹화부터 적용됩니다.",
+                    en: "Set to portrait (rotated counterclockwise, 2160x3840). Takes effect from the next recording.",
+                ),
             };
-            controller.tray.show_balloon("録画方向", text, BalloonIcon::Info);
+            let title = tr!(ja: "録画方向", zh_hans: "录制方向", zh_hant: "錄影方向", ko: "녹화 방향", en: "Orientation");
+            controller.tray.show_balloon(&title, &text, BalloonIcon::Info);
         }
         TrayEvent::ToggleMicrophone => {
             let updated = update_settings(controller, |s| s.include_microphone = !s.include_microphone);
             let text = if updated.include_microphone {
-                "既定のマイクを含めます。次の録画から反映されます。"
+                tr!(
+                    ja: "既定のマイクを含めます。次の録画から反映されます。",
+                    zh_hans: "将包含默认麦克风。将从下次录制开始生效。",
+                    zh_hant: "將包含預設麥克風。將從下次錄影開始生效。",
+                    ko: "기본 마이크를 포함합니다. 다음 녹화부터 적용됩니다.",
+                    en: "The default microphone will be included. Takes effect from the next recording.",
+                )
             } else {
-                "マイク音声を含めません。次の録画から反映されます。"
+                tr!(
+                    ja: "マイク音声を含めません。次の録画から反映されます。",
+                    zh_hans: "不包含麦克风声音。将从下次录制开始生效。",
+                    zh_hant: "不包含麥克風聲音。將從下次錄影開始生效。",
+                    ko: "마이크 소리를 포함하지 않습니다. 다음 녹화부터 적용됩니다.",
+                    en: "The microphone will not be included. Takes effect from the next recording.",
+                )
             };
-            controller.tray.show_balloon("マイク音声", text, BalloonIcon::Info);
+            controller.tray.show_balloon(&microphone_title(), &text, BalloonIcon::Info);
         }
         TrayEvent::ToggleSeparateMicrophoneTrack => {
             let updated = update_settings(controller, |s| s.separate_microphone_track = !s.separate_microphone_track);
             let text = if updated.separate_microphone_track {
-                "VRChat音声とマイク音声を別トラックで保存します。次の録画から反映されます。"
+                tr!(
+                    ja: "VRChat音声とマイク音声を別トラックで保存します。次の録画から反映されます。",
+                    zh_hans: "VRChat 声音和麦克风声音将保存到不同音轨。将从下次录制开始生效。",
+                    zh_hant: "VRChat 聲音和麥克風聲音將儲存到不同音軌。將從下次錄影開始生效。",
+                    ko: "VRChat 소리와 마이크 소리를 별도 트랙으로 저장합니다. 다음 녹화부터 적용됩니다.",
+                    en: "VRChat audio and the microphone will be saved to separate tracks. Takes effect from the next recording.",
+                )
             } else {
-                "VRChat音声とマイク音声をミックスします。次の録画から反映されます。"
+                tr!(
+                    ja: "VRChat音声とマイク音声をミックスします。次の録画から反映されます。",
+                    zh_hans: "VRChat 声音和麦克风声音将混合在一起。将从下次录制开始生效。",
+                    zh_hant: "VRChat 聲音和麥克風聲音將混合在一起。將從下次錄影開始生效。",
+                    ko: "VRChat 소리와 마이크 소리를 믹스합니다. 다음 녹화부터 적용됩니다.",
+                    en: "VRChat audio and the microphone will be mixed. Takes effect from the next recording.",
+                )
             };
-            controller.tray.show_balloon("マイク音声", text, BalloonIcon::Info);
+            controller.tray.show_balloon(&microphone_title(), &text, BalloonIcon::Info);
         }
         TrayEvent::OpenVideos | TrayEvent::DoubleClick => open_folder(controller, constants::video_root().clone()),
         TrayEvent::OpenLogs => open_folder(controller, constants::log_directory()),
@@ -234,32 +335,62 @@ fn on_tray_event(event: TrayEvent, cx: &mut App) {
     }
 }
 
+fn microphone_title() -> String {
+    tr!(ja: "マイク音声", zh_hans: "麦克风声音", zh_hant: "麥克風聲音", ko: "마이크 소리", en: "Microphone")
+}
+
 fn on_status(status: RecorderStatus, cx: &mut App) {
     let controller = cx.global::<Controller>();
     let suffix = match status.state {
-        RecorderState::Recording => " - 録画中",
-        RecorderState::Finalizing => " - 保存中",
-        RecorderState::Error => " - エラー",
-        RecorderState::Waiting => "",
+        RecorderState::Recording => tr!(
+            ja: " - 録画中",
+            zh_hans: " - 录制中",
+            zh_hant: " - 錄影中",
+            ko: " - 녹화 중",
+            en: " - Recording",
+        ),
+        RecorderState::Finalizing => tr!(
+            ja: " - 保存中",
+            zh_hans: " - 保存中",
+            zh_hant: " - 儲存中",
+            ko: " - 저장 중",
+            en: " - Saving",
+        ),
+        RecorderState::Error => tr!(ja: " - エラー", zh_hans: " - 错误", zh_hant: " - 錯誤", ko: " - 오류", en: " - Error"),
+        RecorderState::Waiting => String::new(),
     };
     if !controller.exiting {
-        controller.tray.set_tooltip(&format!("{PRODUCT_NAME}{suffix}"));
+        controller.tray.set_tooltip(&format!("{}{suffix}", product_name()));
     }
     controller.tray.set_busy(matches!(status.state, RecorderState::Recording | RecorderState::Finalizing));
     let path = status.output_path.as_ref().map(|p| p.display().to_string());
     match status.state {
         RecorderState::Recording => {
             win::play_sound(SystemSound::Asterisk);
-            controller.tray.show_balloon("録画を開始しました", path.as_deref().unwrap_or(&status.message), BalloonIcon::Info);
+            controller.tray.show_balloon(
+                &tr!(ja: "録画を開始しました", zh_hans: "已开始录制", zh_hant: "已開始錄影", ko: "녹화를 시작했습니다", en: "Recording started"),
+                path.as_deref().unwrap_or(&status.message),
+                BalloonIcon::Info,
+            );
         }
         RecorderState::Error => {
             win::play_sound(SystemSound::Exclamation);
-            controller.tray.show_balloon(PRODUCT_NAME, &status.message, BalloonIcon::Warning);
+            controller.tray.show_balloon(&product_name(), &status.message, BalloonIcon::Warning);
         }
         RecorderState::Waiting => {
             if let Some(path) = path {
                 win::play_sound(SystemSound::Beep);
-                controller.tray.show_balloon("録画を終了しました", &path, BalloonIcon::Info);
+                controller.tray.show_balloon(
+                    &tr!(
+                        ja: "録画を終了しました",
+                        zh_hans: "已结束录制",
+                        zh_hant: "已結束錄影",
+                        ko: "녹화를 종료했습니다",
+                        en: "Recording finished",
+                    ),
+                    &path,
+                    BalloonIcon::Info,
+                );
             }
         }
         RecorderState::Finalizing => {}
@@ -291,7 +422,8 @@ fn begin_exit(cx: &mut App) {
         return;
     }
     controller.exiting = true;
-    controller.tray.set_tooltip(&format!("{PRODUCT_NAME} - 終了処理中"));
+    let suffix = tr!(ja: " - 終了処理中", zh_hans: " - 正在退出", zh_hant: " - 正在結束", ko: " - 종료 중", en: " - Exiting");
+    controller.tray.set_tooltip(&format!("{}{suffix}", product_name()));
     controller.logger.info("Application exit requested.");
 
     let coordinator = controller.coordinator.clone();

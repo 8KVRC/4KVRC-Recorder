@@ -12,8 +12,21 @@ if (-not (Test-Path -LiteralPath $spout)) { throw 'Run scripts\prepare-dependenc
 
 Push-Location $projectRoot
 try {
-    cargo build --release --locked
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
+    # 実行ファイルに入るソースのパス (パニックの文など) から、ビルドした PC のユーザー名などを消す。
+    # 環境変数で渡すと .cargo/config.toml の rustflags が使われなくなるので、CRT の静的リンクもここで指定する。
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    $env:CARGO_ENCODED_RUSTFLAGS = @(
+        '-C', 'target-feature=+crt-static',
+        "--remap-path-prefix=$cargoHome=/cargo",
+        "--remap-path-prefix=$projectRoot=/4kvrc-recorder"
+    ) -join [char]0x1f
+    try {
+        cargo build --release --locked
+        if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
+    }
+    finally {
+        Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
+    }
 
     $output = Join-Path $projectRoot "artifacts\publish\$Runtime"
     if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
@@ -31,15 +44,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $output 'licenses\4KVRC-Recorder-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $projectRoot 'NOTICE') -Destination (Join-Path $output 'licenses\4KVRC-Recorder-NOTICE.txt')
 
-    # 実際にリンクした Rust クレート (Windows 向け・通常の依存だけ) のライセンス一覧
-    $tree = cargo tree --locked -e normal --target x86_64-pc-windows-msvc --prefix none --format "{p}`t{l}`t{r}"
-    if ($LASTEXITCODE -ne 0) { throw 'cargo tree failed.' }
-    $lines = $tree |
-        Where-Object { $_ -and $_ -notmatch '^vrc4k-recorder ' } |
-        ForEach-Object { $_ -replace ' \(\*\)', '' } |
-        Sort-Object -Unique
-    @('Rust crates linked into 4KVRC Recorder.exe (name version<TAB>license<TAB>repository)', '') + $lines |
-        Set-Content -LiteralPath (Join-Path $output 'licenses\Rust-crates.txt') -Encoding utf8
+    # 実際にリンクした Rust クレート (Windows 向け・通常の依存だけ) の一覧とライセンス全文
+    & (Join-Path $PSScriptRoot 'collect-crate-licenses.ps1') -Output (Join-Path $output 'licenses\Rust-crates.txt')
 
     Write-Host "Published files: $output"
 }

@@ -14,6 +14,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use crate::i18n::tr;
+
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
 /// `prim` を読めなかったときの先頭の遅延 (サンプル)
@@ -182,7 +184,13 @@ impl Drop for Encoder {
 
 impl Encoder {
     fn new() -> Result<Encoder, String> {
-        let api = api().ok_or("CoreAudio AAC が見つかりません")?;
+        let api = api().ok_or_else(|| tr!(
+            ja: "CoreAudio AAC が見つかりません",
+            zh_hans: "找不到 CoreAudio AAC",
+            zh_hant: "找不到 CoreAudio AAC",
+            ko: "CoreAudio AAC를 찾을 수 없습니다",
+            en: "CoreAudio AAC was not found",
+        ))?;
         let (rate, ch) = (SAMPLE_RATE, CHANNELS);
         unsafe {
             let inf = Asbd {
@@ -201,7 +209,13 @@ impl Encoder {
             let mut conv: ConvRef = std::ptr::null_mut();
             let st = (api.new)(&inf, &outf, &mut conv);
             if st != 0 || conv.is_null() {
-                return Err(format!("CoreAudio AAC を準備できません ({st})"));
+                return Err(tr!(
+                    ja: "CoreAudio AAC を準備できません ({st})",
+                    zh_hans: "无法准备 CoreAudio AAC（{st}）",
+                    zh_hant: "無法準備 CoreAudio AAC（{st}）",
+                    ko: "CoreAudio AAC를 준비할 수 없습니다 ({st})",
+                    en: "Could not set up CoreAudio AAC ({st})",
+                ));
             }
             let mut enc = Encoder { conv, api, priming: 0 };
             // 符号化の丁寧さ: kAudioConverterCodecQuality = Max
@@ -211,13 +225,25 @@ impl Encoder {
             let mode: u32 = 3;
             let st = (api.set)(conv, fcc(b"acbf"), 4, &mode as *const _ as _);
             if st != 0 {
-                return Err(format!("CoreAudio AAC: VBR は使えません ({st})"));
+                return Err(tr!(
+                    ja: "CoreAudio AAC: VBR は使えません ({st})",
+                    zh_hans: "CoreAudio AAC：无法使用 VBR（{st}）",
+                    zh_hant: "CoreAudio AAC：無法使用 VBR（{st}）",
+                    ko: "CoreAudio AAC: VBR을 사용할 수 없습니다 ({st})",
+                    en: "CoreAudio AAC: VBR is not available ({st})",
+                ));
             }
             // VBR の品質: kAudioCodecPropertySoundQualityForVBR = 127 (最高)
             let vbr_quality: u32 = 127;
             let st = (api.set)(conv, fcc(b"vbrq"), 4, &vbr_quality as *const _ as _);
             if st != 0 {
-                return Err(format!("CoreAudio AAC: VBR の品質を設定できません ({st})"));
+                return Err(tr!(
+                    ja: "CoreAudio AAC: VBR の品質を設定できません ({st})",
+                    zh_hans: "CoreAudio AAC：无法设置 VBR 质量（{st}）",
+                    zh_hant: "CoreAudio AAC：無法設定 VBR 品質（{st}）",
+                    ko: "CoreAudio AAC: VBR 품질을 설정할 수 없습니다 ({st})",
+                    en: "CoreAudio AAC: could not set the VBR quality ({st})",
+                ));
             }
             let mut prim = [0u32; 2];
             let mut sz = 8u32;
@@ -310,24 +336,54 @@ pub fn encode_stream(reader: &mut dyn Read, writer: &mut dyn Write) -> Result<En
         let mut desc = [PacketDesc::default(); 1];
         let st = unsafe { (enc.api.fill)(enc.conv, input_proc, &mut inp as *mut Input as _, &mut np, &mut abl, desc.as_mut_ptr()) };
         if st != 0 {
-            return Err(format!("CoreAudio AAC の符号化に失敗しました ({st})"));
+            return Err(tr!(
+                ja: "CoreAudio AAC の符号化に失敗しました ({st})",
+                zh_hans: "CoreAudio AAC 编码失败（{st}）",
+                zh_hant: "CoreAudio AAC 編碼失敗（{st}）",
+                ko: "CoreAudio AAC 인코딩에 실패했습니다 ({st})",
+                en: "CoreAudio AAC encoding failed ({st})",
+            ));
         }
         if np == 0 {
             break;
         }
         let (start, len) = (desc[0].start as usize, desc[0].size as usize);
         let Some(header) = adts_header(len, SAMPLE_RATE, CHANNELS) else {
-            return Err(format!("CoreAudio AAC: パケットが大きすぎます ({len} バイト)"));
+            return Err(tr!(
+                ja: "CoreAudio AAC: パケットが大きすぎます ({len} バイト)",
+                zh_hans: "CoreAudio AAC：数据包过大（{len} 字节）",
+                zh_hant: "CoreAudio AAC：封包過大（{len} 位元組）",
+                ko: "CoreAudio AAC: 패킷이 너무 큽니다 ({len}바이트)",
+                en: "CoreAudio AAC: packet too large ({len} bytes)",
+            ));
         };
         packet.clear();
         packet.extend_from_slice(&header);
         packet.extend_from_slice(&buf[start..start + len]);
-        writer.write_all(&packet).map_err(|e| format!("AAC を書き込めません: {e}"))?;
+        writer.write_all(&packet).map_err(|e| tr!(
+            ja: "AAC を書き込めません: {e}",
+            zh_hans: "无法写入 AAC：{e}",
+            zh_hant: "無法寫入 AAC：{e}",
+            ko: "AAC를 쓸 수 없습니다: {e}",
+            en: "Could not write AAC: {e}",
+        ))?;
         packets += 1;
     }
-    writer.flush().map_err(|e| format!("AAC を書き込めません: {e}"))?;
+    writer.flush().map_err(|e| tr!(
+        ja: "AAC を書き込めません: {e}",
+        zh_hans: "无法写入 AAC：{e}",
+        zh_hant: "無法寫入 AAC：{e}",
+        ko: "AAC를 쓸 수 없습니다: {e}",
+        en: "Could not write AAC: {e}",
+    ))?;
     if let Some(error) = inp.error {
-        return Err(format!("音声を読み込めません: {error}"));
+        return Err(tr!(
+            ja: "音声を読み込めません: {error}",
+            zh_hans: "无法读取音频：{error}",
+            zh_hant: "無法讀取音訊：{error}",
+            ko: "오디오를 읽을 수 없습니다: {error}",
+            en: "Could not read audio: {error}",
+        ));
     }
     Ok(Encoded { priming: enc.priming, frames: inp.frames_in, packets })
 }

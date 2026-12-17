@@ -126,7 +126,13 @@ impl TrayHandle {
                 let _ = thread.join();
                 Err(error)
             }
-            Err(_) => Err("タスクトレイのスレッドが終了しました。".into()),
+            Err(_) => Err(crate::i18n::tr!(
+                ja: "タスクトレイのスレッドが終了しました。",
+                zh_hans: "通知区域图标的线程已结束。",
+                zh_hant: "系統匣圖示的執行緒已結束。",
+                ko: "알림 영역 아이콘의 스레드가 종료되었습니다.",
+                en: "The system tray thread has ended.",
+            )),
         }
     }
 
@@ -253,7 +259,13 @@ fn run_tray_thread(
             Ok(hwnd) => hwnd,
             Err(error) => {
                 free_state();
-                let _ = ready.send(Err(format!("タスクトレイ用ウィンドウを作成できませんでした。{error}")));
+                let _ = ready.send(Err(crate::i18n::tr!(
+                    ja: "タスクトレイ用ウィンドウを作成できませんでした。{error}",
+                    zh_hans: "无法创建通知区域图标的窗口。{error}",
+                    zh_hant: "無法建立系統匣圖示的視窗。{error}",
+                    ko: "알림 영역 아이콘용 창을 만들 수 없습니다. {error}",
+                    en: "Could not create the system tray window. {error}",
+                )));
                 return;
             }
         };
@@ -446,7 +458,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             if let Some(state) = state_of(hwnd)
                 && state.shared.busy.load(std::sync::atomic::Ordering::SeqCst)
             {
-                let reason = wide("録画を保存しています。");
+                let reason = wide(&crate::i18n::tr!(
+                    ja: "録画を保存しています。",
+                    zh_hans: "正在保存录制内容。",
+                    zh_hant: "正在儲存錄影內容。",
+                    ko: "녹화를 저장하고 있습니다.",
+                    en: "Saving the recording.",
+                ));
                 let _ = ShutdownBlockReasonCreate(hwnd, PCWSTR(reason.as_ptr()));
             }
             return LRESULT(1);

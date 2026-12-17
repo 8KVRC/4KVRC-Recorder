@@ -17,6 +17,10 @@ v1 (C# / WinForms) を Rust + [GPUI](https://gpui.rs) に移植し、次の機�
 - 録画中に Windows のサインアウト・シャットダウン・再起動が始まったら、保存し終えるまで待ってもらう
 - 試しエンコードは通ったのに本番で ffmpeg が失敗したときは、5 秒待って割り当てを決め直す。
   プロキシ込みで失敗したときは、10 分間は 4K だけで録画する (プロキシのせいで 4K 録画まで止めないため)
+- **表示の言語**: 日本語・簡体中国語・繁体中国語・韓国語・英語。OS の表示言語に合わせ、それ以外の言語では英語で表示する
+  - 対象はメニュー・通知・メッセージ・案内ウィンドウ・エラーの文。ログにだけ書く文は切り替えない
+  - 環境変数 `VRC4K_LANG` (`ja`・`zh-Hans`・`zh-Hant`・`ko`・`en`) で言語を指定できる (動作確認用)
+  - この README などの文書は日本語のみ (必要に応じて機械翻訳で読んでもらう想定)
 
 ## 構成
 
@@ -109,17 +113,28 @@ cargo test -- --include-ignored # GPU・音声デバイス・Spout・CoreAudio �
 `realtime_throughput` (無視されるテスト) は実時間で 10 秒書き込んで間に合うかを測る。
 `VRC4K_TEST_AFFINITY=0xFFFFAAAA` のように CPU のマスクを付けて、置き場所ごとの比較に使う。
 
+## コードは AI 製です
+
+かんたん VRChat 4K録画ソフト v2 のコードと文書は、AI (Anthropic の Claude Code を使用) が書きました。
+LemonKaju が手で書いたコードはありません。LemonKaju は目標を決め、判断をしました。
+
+元になった仕様書「4KVRC仕様設定の録画ソフト(仮称)」は LemonKaju が書きました。
+最初の Electron 版と、v2 の元になった C# 版 (v1) は、この仕様書を元に、LemonKaju の依頼で FLA_fluffy さんの Claude が作りました。
+同梱の FFmpeg と Spout、依存している Rust のクレートは、それぞれの作者によるものです。
+
 ## ライセンス
 
 - ソースコードは [Apache License 2.0](LICENSE) で、改変・再配布・商用利用を含めて自由に使える
 - **ロゴ (`resources/4KVRC_Logo.ico` と、そこから実行ファイルに入るアイコン) は対象外** で、権利を留保する。
   改変版を配布するときは、代わりのアイコン (`resources/placeholder.ico`、Apache License 2.0) か自分のアイコンを使う
-- 「かんたん VRChat 4K録画ソフト」という名称の権利は主張しないので、自由に使ってよい (VRChat は VRChat Inc. の商標)
+- 「かんたん VRChat 4K録画ソフト」という名称の権利は主張しない (VRChat は VRChat Inc. の商標)
 - 詳しくは [NOTICE](NOTICE) を参照
 
 ## 同梱物のライセンスについてのメモ
 
 - 同梱の ffmpeg (gyan.dev essentials) は GPL v3 で配布されているため、再配布にはソースの入手先の提示などが必要
+- 実行ファイルに入る Rust クレートのライセンス全文と著作権表示は、`scripts/publish.ps1` が `licenses\Rust-crates.txt` にまとめる
+  (`scripts/collect-crate-licenses.ps1`)。配布用のビルドでは、実行ファイルに入るソースのパスからビルドした PC のユーザー名を消す
 - CoreAudio AAC は利用者の PC にある `CoreAudioToolbox.dll` (音楽管理ソフトのデスクトップ版が入れるもの) を
   レジストリの登録場所から読むだけで、DLL は同梱しない。ffmpeg には Apple のコードをリンクしない
   (このソフトが PCM を受け取って符号化し、ffmpeg は `-c copy` でまとめるだけ)

@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::constants::{self, FRAME_BYTES, FRAMES_PER_SECOND, REQUIRED_HEIGHT, REQUIRED_WIDTH};
+use crate::i18n::tr;
 use crate::logger::FileLogger;
 use crate::recording::audio::AudioCaptureSession;
 use crate::recording::cancel::{CancelToken, Cancelled};
@@ -216,17 +217,43 @@ impl Worker {
                     let since = *no_usable_sender_since.get_or_insert_with(Instant::now);
                     if !senders.is_empty() && since.elapsed() >= Duration::from_secs(10) {
                         let detail = if senders.is_empty() {
-                            "Spout送信元が見つかりません。VRChatとRecorderが同じGPUで動作していることを確認してください。"
+                            tr!(
+                                ja: "Spout送信元が見つかりません。VRChatとRecorderが同じGPUで動作していることを確認してください。",
+                                zh_hans: "找不到 Spout 发送源。请确认 VRChat 和本录制软件在同一个 GPU 上运行。",
+                                zh_hant: "找不到 Spout 傳送來源。請確認 VRChat 和本錄影軟體在同一個 GPU 上執行。",
+                                ko: "Spout 송신원을 찾을 수 없습니다. VRChat과 이 녹화 소프트웨어가 같은 GPU에서 실행되고 있는지 확인해 주세요.",
+                                en: "No Spout sender was found. Make sure VRChat and this recorder run on the same GPU.",
+                            )
                         } else {
-                            "VRChatの送信元を特定できません。ほかのSpout送信アプリを終了して、Spoutを入れ直してください。"
+                            tr!(
+                                ja: "VRChatの送信元を特定できません。ほかのSpout送信アプリを終了して、Spoutを入れ直してください。",
+                                zh_hans: "无法确定 VRChat 的发送源。请关闭其他 Spout 发送程序，然后重新安装 Spout。",
+                                zh_hant: "無法確定 VRChat 的傳送來源。請關閉其他 Spout 傳送程式，然後重新安裝 Spout。",
+                                ko: "VRChat의 송신원을 특정할 수 없습니다. 다른 Spout 송신 앱을 종료하고 Spout를 다시 설치해 주세요.",
+                                en: "Could not tell which Spout sender is VRChat. Close other Spout sender apps and reinstall Spout.",
+                            )
                         };
-                        self.publisher.publish(RecorderState::Error, detail, None);
+                        self.publisher.publish(RecorderState::Error, &detail, None);
                     } else {
-                        self.publisher.publish(RecorderState::Waiting, "VRChatのSpoutを待機中", None);
+                        let message = tr!(
+                            ja: "VRChatのSpoutを待機中",
+                            zh_hans: "正在等待 VRChat 的 Spout",
+                            zh_hant: "正在等待 VRChat 的 Spout",
+                            ko: "VRChat의 Spout 대기 중",
+                            en: "Waiting for VRChat's Spout output",
+                        );
+                        self.publisher.publish(RecorderState::Waiting, &message, None);
                     }
                 } else {
                     no_usable_sender_since = None;
-                    self.publisher.publish(RecorderState::Waiting, "VRChatの起動を待機中", None);
+                    let message = tr!(
+                        ja: "VRChatの起動を待機中",
+                        zh_hans: "正在等待 VRChat 启动",
+                        zh_hant: "正在等待 VRChat 啟動",
+                        ko: "VRChat 실행 대기 중",
+                        en: "Waiting for VRChat to start",
+                    );
+                    self.publisher.publish(RecorderState::Waiting, &message, None);
                 }
                 self.replan_if_degraded(spout);
                 self.cancel.sleep(Duration::from_millis(250))?;
@@ -256,8 +283,14 @@ impl Worker {
             }
 
             if spout.width() != REQUIRED_WIDTH || spout.height() != REQUIRED_HEIGHT {
-                let message =
-                    format!("Spout解像度が{}x{}です。3840x2160にしてください。", spout.width(), spout.height());
+                let (width, height) = (spout.width(), spout.height());
+                let message = tr!(
+                    ja: "Spout解像度が{width}x{height}です。3840x2160にしてください。",
+                    zh_hans: "Spout 分辨率为 {width}x{height}。请设为 3840x2160。",
+                    zh_hant: "Spout 解析度為 {width}x{height}。請設為 3840x2160。",
+                    ko: "Spout 해상도가 {width}x{height}입니다. 3840x2160으로 설정해 주세요.",
+                    en: "The Spout resolution is {width}x{height}. Set it to 3840x2160.",
+                );
                 self.logger.warn(&message);
                 self.publisher.publish(RecorderState::Error, &message, None);
                 while spout.sender_exists(&sender.raw_name) {
@@ -339,13 +372,29 @@ impl Worker {
     fn record_sender(&mut self, spout: &SpoutClient, sender: &SpoutSenderInfo) -> Result<RecordOutcome, LoopError> {
         let plan = self.encode_plan(&spout_gpu(spout))?;
         let profile = plan.main.clone();
-        let process_id = process::latest_vrchat_process_id().ok_or("VRChat.exeが見つかりませんでした。")?;
+        let process_id = process::latest_vrchat_process_id().ok_or_else(|| {
+            tr!(
+                ja: "VRChat.exeが見つかりませんでした。",
+                zh_hans: "找不到 VRChat.exe。",
+                zh_hant: "找不到 VRChat.exe。",
+                ko: "VRChat.exe를 찾을 수 없습니다.",
+                en: "VRChat.exe was not found.",
+            )
+        })?;
         let ffmpeg = FfmpegRunner::new(constants::tools_directory().join("ffmpeg.exe"), self.logger.clone());
 
         let settings = self.settings.snapshot();
         let output_path =
             naming::create_path(chrono::Local::now().naive_local(), settings.orientation, constants::video_root())
-                .map_err(|e| format!("保存先フォルダを作成できませんでした。{e}"))?;
+                .map_err(|e| {
+                    tr!(
+                        ja: "保存先フォルダを作成できませんでした。{e}",
+                        zh_hans: "无法创建保存文件夹。{e}",
+                        zh_hant: "無法建立儲存資料夾。{e}",
+                        ko: "저장 폴더를 만들 수 없습니다. {e}",
+                        en: "Could not create the output folder. {e}",
+                    )
+                })?;
         let mut audio = AudioCaptureSession::create(process_id, settings.include_microphone)?;
         if self.cancel.is_cancelled() {
             let _ = audio.dispose();
@@ -357,15 +406,35 @@ impl Worker {
         let mut proxy_error: Option<String> = None;
         let (mut proxy_session, proxy_output) = match plan.proxy.as_ref() {
             None if self.proxy_blocked_until.is_some() => {
-                proxy_error = Some("前回プロキシ込みの録画に失敗したため、しばらくプロキシは作りません。".into());
+                proxy_error = Some(tr!(
+                    ja: "前回プロキシ込みの録画に失敗したため、しばらくプロキシは作りません。",
+                    zh_hans: "上次连同代理文件一起录制时失败，因此暂时不创建代理文件。",
+                    zh_hant: "上次連同代理檔案一起錄影時失敗，因此暫時不建立代理檔案。",
+                    ko: "지난번 프록시를 포함한 녹화에 실패했기 때문에 당분간 프록시를 만들지 않습니다.",
+                    en: "The last recording with a proxy failed, so proxies are paused for a while.",
+                ));
                 (None, None)
             }
             None => {
-                proxy_error = Some("プロキシを作れるGPUが見つかりませんでした。".into());
+                proxy_error = Some(tr!(
+                    ja: "プロキシを作れるGPUが見つかりませんでした。",
+                    zh_hans: "找不到可以创建代理文件的 GPU。",
+                    zh_hant: "找不到可以建立代理檔案的 GPU。",
+                    ko: "프록시를 만들 수 있는 GPU를 찾을 수 없습니다.",
+                    en: "No GPU that can make the proxy was found.",
+                ));
                 (None, None)
             }
             Some(_) => match naming::proxy_path(&output_path)
-                .map_err(|e| format!("プロキシの保存先を作成できませんでした。{e}"))
+                .map_err(|e| {
+                    tr!(
+                        ja: "プロキシの保存先を作成できませんでした。{e}",
+                        zh_hans: "无法创建代理文件的保存位置。{e}",
+                        zh_hant: "無法建立代理檔案的儲存位置。{e}",
+                        ko: "프록시 저장 위치를 만들 수 없습니다. {e}",
+                        en: "Could not create the proxy folder. {e}",
+                    )
+                })
                 .and_then(|path| ProxySession::prepare(path, track_count, coreaudio::available()))
             {
                 Ok((session, output)) => (Some(session), Some(output)),
@@ -408,15 +477,29 @@ impl Worker {
             let frames = pipeline.insert(FrameWritePipeline::new(FRAME_BYTES, 3, move |frame| {
                 match writer_slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
                     Some(stdin) => write_frame(stdin, frame),
-                    None => Err("映像エンコーダーが予期せず終了しました。".into()),
+                    None => Err(super::encoder_exited_message()),
                 }
             }));
 
-            let mut warmup = frames.try_rent()?.ok_or("映像フレームバッファを確保できませんでした。")?;
+            let mut warmup = frames.try_rent()?.ok_or_else(|| {
+                tr!(
+                    ja: "映像フレームバッファを確保できませんでした。",
+                    zh_hans: "无法分配视频帧缓冲区。",
+                    zh_hant: "無法配置影像畫面緩衝區。",
+                    ko: "영상 프레임 버퍼를 확보할 수 없습니다.",
+                    en: "Could not allocate a video frame buffer.",
+                )
+            })?;
             for _ in 0..2 {
                 if !unsafe { spout.receive_image_snapshot(warmup.as_mut_ptr()) } {
                     frames.give_back(warmup);
-                    return Err("Spoutの最初の映像フレームを取得できませんでした。".into());
+                    return Err(tr!(
+                        ja: "Spoutの最初の映像フレームを取得できませんでした。",
+                        zh_hans: "无法从 Spout 获取第一帧画面。",
+                        zh_hant: "無法從 Spout 取得第一個畫面。",
+                        ko: "Spout에서 첫 영상 프레임을 가져올 수 없습니다.",
+                        en: "Could not get the first video frame from Spout.",
+                    ));
                 }
             }
             frames.give_back(warmup);
@@ -432,7 +515,8 @@ impl Worker {
                 }
             ));
             let _ = &profile;
-            self.publisher.publish(RecorderState::Recording, "録画中", Some(&output_path));
+            let message = tr!(ja: "録画中", zh_hans: "录制中", zh_hant: "錄影中", ko: "녹화 중", en: "Recording");
+            self.publisher.publish(RecorderState::Recording, &message, Some(&output_path));
 
             let mut detector = FrameTearingDetector::new(REQUIRED_WIDTH as usize, REQUIRED_HEIGHT as usize, 8);
             let mut timer = FrameTimer::new(Duration::from_secs_f64(1.0 / FRAMES_PER_SECOND as f64));
@@ -512,7 +596,14 @@ impl Worker {
             }
         }
         self.logger.info(stats.describe(clock.elapsed()));
-        self.publisher.publish(RecorderState::Finalizing, "録画を保存中", Some(&output_path));
+        let message = tr!(
+            ja: "録画を保存中",
+            zh_hans: "正在保存录制内容",
+            zh_hant: "正在儲存錄影內容",
+            ko: "녹화 저장 중",
+            en: "Saving the recording",
+        );
+        self.publisher.publish(RecorderState::Finalizing, &message, Some(&output_path));
         if let Err(error) = audio.dispose() {
             self.logger.error(format!("Audio finalization failed: {error}"), None);
             recording_error.get_or_insert(error);
@@ -554,21 +645,42 @@ impl Worker {
         match recording_error {
             None => {
                 let message = if resolution_changed {
-                    "解像度変更を検出したため録画を終了/保存しました。"
+                    tr!(
+                        ja: "解像度変更を検出したため録画を終了/保存しました。",
+                        zh_hans: "检测到分辨率变化，已结束并保存录制。",
+                        zh_hant: "偵測到解析度變更，已結束並儲存錄影。",
+                        ko: "해상도 변경을 감지하여 녹화를 종료하고 저장했습니다.",
+                        en: "The resolution changed, so the recording was stopped and saved.",
+                    )
                 } else {
-                    "録画を保存しました。"
+                    tr!(
+                        ja: "録画を保存しました。",
+                        zh_hans: "已保存录制内容。",
+                        zh_hant: "已儲存錄影內容。",
+                        ko: "녹화를 저장했습니다.",
+                        en: "The recording was saved.",
+                    )
                 };
                 self.logger.info(format!("Recording saved: {}", output_path.display()));
                 match proxy_error {
                     // 4K 録画は保存できたが、プロキシは作れなかった
                     Some(error) => self.publisher.publish(
                         RecorderState::Error,
-                        &format!("{message}プロキシは作成できませんでした。\n{}\n{error}", output_path.display()),
+                        &{
+                            let path = output_path.display();
+                            tr!(
+                                ja: "{message}プロキシは作成できませんでした。\n{path}\n{error}",
+                                zh_hans: "{message}但无法创建代理文件。\n{path}\n{error}",
+                                zh_hant: "{message}但無法建立代理檔案。\n{path}\n{error}",
+                                ko: "{message} 프록시는 만들 수 없었습니다.\n{path}\n{error}",
+                                en: "{message} The proxy could not be made.\n{path}\n{error}",
+                            )
+                        },
                         Some(&output_path),
                     ),
                     None => {
                         let state = if resolution_changed { RecorderState::Error } else { RecorderState::Waiting };
-                        self.publisher.publish(state, message, Some(&output_path));
+                        self.publisher.publish(state, &message, Some(&output_path));
                     }
                 }
             }
@@ -577,12 +689,25 @@ impl Worker {
                 let header_only = std::fs::metadata(&output_path).is_ok_and(|m| m.len() < 8 * 1024);
                 if stats.written_frames == 0 || header_only {
                     let _ = std::fs::remove_file(&output_path);
-                    self.publisher.publish(RecorderState::Error, &format!("録画を開始できませんでした。\n{error}"), None);
+                    let message = tr!(
+                        ja: "録画を開始できませんでした。\n{error}",
+                        zh_hans: "无法开始录制。\n{error}",
+                        zh_hant: "無法開始錄影。\n{error}",
+                        ko: "녹화를 시작할 수 없습니다.\n{error}",
+                        en: "Could not start recording.\n{error}",
+                    );
+                    self.publisher.publish(RecorderState::Error, &message, None);
                 } else {
                     let directory = output_path.parent().map(|p| p.display().to_string()).unwrap_or_default();
                     self.publisher.publish(
                         RecorderState::Error,
-                        &format!("録画の保存に失敗しました。途中までの録画ファイルは保存先に保持されています。\n{directory}\n{error}"),
+                        &tr!(
+                            ja: "録画の保存に失敗しました。途中までの録画ファイルは保存先に保持されています。\n{directory}\n{error}",
+                            zh_hans: "保存录制内容失败。已录制的部分保留在保存位置。\n{directory}\n{error}",
+                            zh_hant: "儲存錄影內容失敗。已錄製的部分保留在儲存位置。\n{directory}\n{error}",
+                            ko: "녹화 저장에 실패했습니다. 도중까지의 녹화 파일은 저장 위치에 남아 있습니다.\n{directory}\n{error}",
+                            en: "Saving the recording failed. The part recorded so far is kept in the output folder.\n{directory}\n{error}",
+                        ),
                         None,
                     );
                 }

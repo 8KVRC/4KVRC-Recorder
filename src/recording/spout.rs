@@ -12,6 +12,7 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::core::{PCWSTR, s};
 
 use crate::constants::{REQUIRED_HEIGHT, REQUIRED_WIDTH};
+use crate::i18n::{tr, with_detail};
 use crate::win::{from_ansi, to_ansi, wide};
 
 const GL_BGRA: u32 = 0x80E1;
@@ -117,17 +118,36 @@ fn until_nul(buffer: &[u8]) -> &[u8] {
 impl SpoutClient {
     pub fn new(library_path: &Path) -> Result<Self, String> {
         if !library_path.is_file() {
-            return Err(format!("SpoutLibrary.dllがありません。\n{}", library_path.display()));
+            let path = library_path.display();
+            return Err(tr!(
+                ja: "SpoutLibrary.dllがありません。\n{path}",
+                zh_hans: "找不到 SpoutLibrary.dll。\n{path}",
+                zh_hant: "找不到 SpoutLibrary.dll。\n{path}",
+                ko: "SpoutLibrary.dll이 없습니다.\n{path}",
+                en: "SpoutLibrary.dll is missing.\n{path}",
+            ));
         }
         let path = wide(library_path);
         let library = unsafe { LoadLibraryW(PCWSTR(path.as_ptr())) }
-            .map_err(|e| format!("SpoutLibrary.dllを読み込めませんでした。{e}"))?;
+            .map_err(|e| with_detail(tr!(
+                ja: "SpoutLibrary.dllを読み込めませんでした。",
+                zh_hans: "无法加载 SpoutLibrary.dll。",
+                zh_hant: "無法載入 SpoutLibrary.dll。",
+                ko: "SpoutLibrary.dll을 불러올 수 없습니다.",
+                en: "Could not load SpoutLibrary.dll.",
+            ), e))?;
         let export = unsafe { GetProcAddress(library, s!("GetSpout")) };
         let Some(export) = export else {
             unsafe {
                 let _ = FreeLibrary(library);
             }
-            return Err("SpoutLibrary.dllにGetSpoutがありません。".into());
+            return Err(tr!(
+                ja: "SpoutLibrary.dllにGetSpoutがありません。",
+                zh_hans: "SpoutLibrary.dll 中没有 GetSpout。",
+                zh_hant: "SpoutLibrary.dll 中沒有 GetSpout。",
+                ko: "SpoutLibrary.dll에 GetSpout가 없습니다.",
+                en: "SpoutLibrary.dll has no GetSpout.",
+            ));
         };
         let get_spout: GetSpoutFn = unsafe { std::mem::transmute(export) };
         let instance = unsafe { get_spout() };
@@ -135,7 +155,13 @@ impl SpoutClient {
             unsafe {
                 let _ = FreeLibrary(library);
             }
-            return Err("Spout受信器を作成できませんでした。".into());
+            return Err(tr!(
+                ja: "Spout受信器を作成できませんでした。",
+                zh_hans: "无法创建 Spout 接收器。",
+                zh_hant: "無法建立 Spout 接收器。",
+                ko: "Spout 수신기를 만들 수 없습니다.",
+                en: "Could not create the Spout receiver.",
+            ));
         }
         Ok(Self { library, instance, open_gl: false, disposed: false })
     }
@@ -156,7 +182,13 @@ impl SpoutClient {
     pub fn open(&mut self) -> Result<(), String> {
         let create: CreateOpenGlFn = unsafe { self.method(slot::CREATE_OPENGL) };
         if unsafe { create(self.instance, std::ptr::null_mut()) } == 0 {
-            return Err("Spout用OpenGLコンテキストを作成できませんでした。".into());
+            return Err(tr!(
+                ja: "Spout用OpenGLコンテキストを作成できませんでした。",
+                zh_hans: "无法创建 Spout 所需的 OpenGL 上下文。",
+                zh_hant: "無法建立 Spout 所需的 OpenGL 環境。",
+                ko: "Spout용 OpenGL 컨텍스트를 만들 수 없습니다.",
+                en: "Could not create the OpenGL context for Spout.",
+            ));
         }
         self.open_gl = true;
         Ok(())

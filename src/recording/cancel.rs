@@ -11,7 +11,13 @@ pub struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("キャンセルされました。")
+        f.write_str(&crate::i18n::tr!(
+            ja: "キャンセルされました。",
+            zh_hans: "已取消。",
+            zh_hant: "已取消。",
+            ko: "취소되었습니다.",
+            en: "Cancelled.",
+        ))
     }
 }
 

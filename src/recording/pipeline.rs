@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+use crate::i18n::tr;
+
 /// 64 バイト境界に揃えたフレームバッファ。
 pub struct FrameBuffer {
     pointer: *mut u8,
@@ -134,8 +136,20 @@ impl FrameWritePipeline {
     pub fn submit(&self, buffer: FrameBuffer) -> Result<(), String> {
         self.throw_if_failed()?;
         match &self.ready {
-            Some(ready) => ready.send(buffer).map_err(|_| "映像フレームの書き込みキューが終了しています。".to_owned()),
-            None => Err("映像フレームの書き込みキューが終了しています。".to_owned()),
+            Some(ready) => ready.send(buffer).map_err(|_| tr!(
+                ja: "映像フレームの書き込みキューが終了しています。",
+                zh_hans: "视频帧写入队列已结束。",
+                zh_hant: "影像畫面寫入佇列已結束。",
+                ko: "영상 프레임 쓰기 대기열이 종료되었습니다.",
+                en: "The video frame write queue has ended.",
+            )),
+            None => Err(tr!(
+                ja: "映像フレームの書き込みキューが終了しています。",
+                zh_hans: "视频帧写入队列已结束。",
+                zh_hant: "影像畫面寫入佇列已結束。",
+                ko: "영상 프레임 쓰기 대기열이 종료되었습니다.",
+                en: "The video frame write queue has ended.",
+            )),
         }
     }
 
@@ -160,15 +174,33 @@ impl FrameWritePipeline {
     pub fn complete(&mut self) -> WriteResult {
         self.ready.take();
         match self.worker.take() {
-            Some(worker) => worker.join().unwrap_or_else(|_| Err("映像フレームの書き込みスレッドが異常終了しました。".into())),
-            None => Err("映像フレームの書き込みは既に完了しています。".into()),
+            Some(worker) => worker.join().unwrap_or_else(|_| Err(tr!(
+                ja: "映像フレームの書き込みスレッドが異常終了しました。",
+                zh_hans: "视频帧写入线程异常结束。",
+                zh_hant: "影像畫面寫入執行緒異常結束。",
+                ko: "영상 프레임 쓰기 스레드가 비정상 종료되었습니다.",
+                en: "The video frame writer thread crashed.",
+            ))),
+            None => Err(tr!(
+                ja: "映像フレームの書き込みは既に完了しています。",
+                zh_hans: "视频帧写入已经完成。",
+                zh_hant: "影像畫面寫入已經完成。",
+                ko: "영상 프레임 쓰기가 이미 완료되었습니다.",
+                en: "Writing video frames has already finished.",
+            )),
         }
     }
 
     fn throw_if_failed(&self) -> Result<(), String> {
         if self.failed.load(Ordering::SeqCst) {
             let message = self.error.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            return Err(message.unwrap_or_else(|| "映像フレームの書き込みに失敗しました。".into()));
+            return Err(message.unwrap_or_else(|| tr!(
+                ja: "映像フレームの書き込みに失敗しました。",
+                zh_hans: "写入视频帧失败。",
+                zh_hant: "寫入影像畫面失敗。",
+                ko: "영상 프레임 쓰기에 실패했습니다.",
+                en: "Writing video frames failed.",
+            )));
         }
         Ok(())
     }
