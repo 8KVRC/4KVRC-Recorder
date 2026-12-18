@@ -2,7 +2,15 @@
 //! プロキシの音声を AAC (VBR・最高品質) にする。
 //!
 //! ffmpeg の `aac_at` は Mac 専用なので、Windows では「ffmpeg が出す PCM → ここで AAC (ADTS) → ffmpeg で `-c:a copy` で入れる」
-//! とつなぐ。DLL は配布できないので同梱せず、レジストリに登録された場所で見つかったときだけ使う。
+//! とつなぐ。DLL は配布できないので同梱せず、利用者の PC で次の順に探す (`dll_candidates`)。
+//!
+//! 1. レジストリに登録された場所
+//! 2. Program Files の決まった場所 (音楽管理ソフトのフォルダと、共通のサポートのフォルダ)
+//! 3. このソフトの隣の `QTfiles64`
+//!
+//! 1 と 2 は管理者しか書き込めない場所なので、そのまま読む。3 は誰でも書き込めるので、フォルダの DLL が
+//! 1 つ残らず Apple か Microsoft の正しい署名のときだけ使う (`dll_trust`)。どの場所でも、一緒に読まれる
+//! DLL は、その DLL のフォルダと Windows のシステムのフォルダからだけ読む。
 //!
 //! 同じ作者の vrchat_live (`easy-audio-streamer-rs/src/coreaudio.rs`、流れの符号化) と
 //! multi-camera-video-edit (`lemonteavideo-media/src/coreaudio_aac.rs`、VBR の設定) をもとにしている。
@@ -11,10 +19,11 @@
 
 use std::ffi::c_void;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::i18n::tr;
+use crate::recording::dll_trust::{self, LockedFolder};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
@@ -79,6 +88,8 @@ const fn fcc(s: &[u8; 4]) -> u32 {
 }
 
 struct Api {
+    /// `QTfiles64` から読んだときは、DLL を差し替えられないよう開いたままにしておく
+    _locked: Option<LockedFolder>,
     new: FnNew,
     set: FnSet,
     get: FnGet,
@@ -106,20 +117,85 @@ fn reg_install_dir(sub: &str) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
 }
 
-/// `CoreAudioToolbox.dll` の場所 (新しい構成は音楽管理ソフトのフォルダに直接、古い構成は共通のサポートのフォルダ)
-pub fn dll_path() -> Option<PathBuf> {
-    ["SOFTWARE\\Apple Computer, Inc.\\iTunes", "SOFTWARE\\Apple Inc.\\Apple Application Support"]
-        .iter()
-        .filter_map(|k| reg_install_dir(k))
-        .map(|d| d.join("CoreAudioToolbox.dll"))
-        .find(|p| p.is_file())
+const DLL_NAME: &str = "CoreAudioToolbox.dll";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// レジストリに登録された場所
+    Registry,
+    /// Program Files の決まった場所
+    ProgramFiles,
+    /// このソフトの隣の `QTfiles64` (署名を確かめる)
+    NextToApp,
+}
+
+/// `CoreAudioToolbox.dll` を探すフォルダ (探す順)。
+/// 新しい構成は音楽管理ソフトのフォルダに直接、古い構成は共通のサポートのフォルダに入っている。
+fn dll_candidates() -> Vec<(PathBuf, Place)> {
+    let mut candidates = Vec::new();
+    for key in ["SOFTWARE\\Apple Computer, Inc.\\iTunes", "SOFTWARE\\Apple Inc.\\Apple Application Support"] {
+        if let Some(dir) = reg_install_dir(key) {
+            candidates.push((dir, Place::Registry));
+        }
+    }
+    if let Some(dir) = std::env::var_os("ProgramFiles") {
+        candidates.push((PathBuf::from(dir).join("iTunes"), Place::ProgramFiles));
+    }
+    if let Some(dir) = std::env::var_os("CommonProgramFiles") {
+        candidates.push((PathBuf::from(dir).join("Apple").join("Apple Application Support"), Place::ProgramFiles));
+    }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        candidates.push((dir.join("QTfiles64"), Place::NextToApp));
+    }
+    // 同じフォルダを 2 回試さない (レジストリの場所と Program Files の場所は、ふつう同じ)
+    let mut seen = Vec::new();
+    candidates.retain(|(dir, _)| {
+        let key = dir.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+        let first = !seen.contains(&key);
+        seen.push(key);
+        first
+    });
+    candidates
 }
 
 fn load() -> Option<Api> {
-    let path = dll_path()?;
+    for (dir, place) in dll_candidates() {
+        let path = dir.join(DLL_NAME);
+        if !path.is_file() {
+            continue;
+        }
+        let locked = if place == Place::NextToApp {
+            match dll_trust::lock_trusted_folder(&dir) {
+                Ok(locked) => Some(locked),
+                Err(reason) => {
+                    log::warn!("CoreAudio AAC: not using {} ({reason})", dir.display());
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+        match load_from(&path, locked) {
+            Some(api) => {
+                log::info!("CoreAudio AAC: loaded {} ({place:?})", path.display());
+                return Some(api);
+            }
+            None => log::warn!("CoreAudio AAC: could not load {}", path.display()),
+        }
+    }
+    None
+}
+
+fn load_from(path: &Path, locked: Option<LockedFolder>) -> Option<Api> {
+    // 一緒に読まれる DLL は、その DLL のフォルダと Windows のシステムのフォルダからだけ読む
+    const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x100;
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
     unsafe {
-        // LOAD_WITH_ALTERED_SEARCH_PATH: DLL と同じフォルダの依存 DLL も読めるように
-        let h = LoadLibraryExW(wide(&path.to_string_lossy()).as_ptr(), std::ptr::null_mut(), 0x8);
+        let h = LoadLibraryExW(
+            wide(&path.to_string_lossy()).as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
         if h.is_null() {
             return None;
         }
@@ -128,6 +204,7 @@ fn load() -> Option<Api> {
             (!p.is_null()).then_some(p)
         };
         Some(Api {
+            _locked: locked,
             new: std::mem::transmute::<*mut c_void, FnNew>(sym("AudioConverterNew")?),
             set: std::mem::transmute::<*mut c_void, FnSet>(sym("AudioConverterSetProperty")?),
             get: std::mem::transmute::<*mut c_void, FnGet>(sym("AudioConverterGetProperty")?),
@@ -191,6 +268,10 @@ impl Encoder {
             ko: "CoreAudio AAC를 찾을 수 없습니다",
             en: "CoreAudio AAC was not found",
         ))?;
+        Self::with_api(api)
+    }
+
+    fn with_api(api: &'static Api) -> Result<Encoder, String> {
         let (rate, ch) = (SAMPLE_RATE, CHANNELS);
         unsafe {
             let inf = Asbd {
@@ -402,6 +483,32 @@ mod tests {
         assert_eq!(frame_length, 107);
         assert!(adts_header(9000, 48000, 2).is_none());
         assert!(adts_header(10, 47999, 2).is_none());
+    }
+
+    /// 署名を確かめた QTfiles64 から読み込み、VBR の符号化の準備ができる
+    #[test]
+    #[ignore = "iTunes が必要。ほかのテストが iTunes の DLL を読む前に確かめるため、単独で実行する"]
+    fn loads_from_signed_qtfiles64_folder() {
+        // iTunes のフォルダから、Apple と Microsoft の署名の DLL だけを QTfiles64 の代わりのフォルダに写す
+        let itunes = PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join("iTunes");
+        if !itunes.join(DLL_NAME).is_file() {
+            eprintln!("skip: iTunes is not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vrc4k-qtfiles64-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&itunes).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
+            if name.ends_with(".dll") && !name.starts_with("gnsdk_") {
+                std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+            }
+        }
+        let locked = dll_trust::lock_trusted_folder(&dir).expect("Apple and Microsoft signatures only");
+        let api: &'static Api = Box::leak(Box::new(load_from(&dir.join(DLL_NAME), Some(locked)).expect("load")));
+        let encoder = Encoder::with_api(api);
+        assert!(encoder.is_ok(), "{:?}", encoder.err());
     }
 
     /// 読み取りが途中で失敗したら、成功扱いにせずエラーを返す (録画後の作り直しの対象になる)

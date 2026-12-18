@@ -2,6 +2,7 @@ pub mod audio;
 pub mod cancel;
 pub mod coordinator;
 pub mod coreaudio;
+pub mod dll_trust;
 pub mod encode_plan;
 pub mod ffmpeg;
 pub mod gpu;

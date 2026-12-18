@@ -1,6 +1,6 @@
 [package]
 name = "vrc4k-recorder"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 description = "かんたん VRChat 4K録画ソフト ※4KVRCの宣伝ソフトです"
 license = "Apache-2.0"
@@ -36,6 +36,10 @@ features = [
     "Win32_Graphics_OpenGL",
     "Win32_Media_Audio",
     "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
